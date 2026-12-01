@@ -1,6 +1,6 @@
 # My List
 
-Brokers can save currently assigned customers from Customers, their action card,
+Brokers can save currently assigned customers from Customers
 or the searchable Add a customer panel inside My List. The left sidebar opens
 saved customer cards; each card has a Remove button. Removal only removes the
 membership. It does not delete the FUB customer.
