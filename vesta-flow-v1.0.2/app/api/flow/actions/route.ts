@@ -11,7 +11,7 @@ import { appendFlowEvent,flowStorageStatus } from '@/lib/flow/store';
 import { sendManagementAlert } from '@/lib/flow/alerts';
 import type { BrokerActionKind,FlowEvent } from '@/lib/flow/types';
 import {completionWritebackStatus} from '@/lib/fub/writeback';
-import { syncCompletionToFub } from '@/lib/fub/writeback';
+import {completionAttempt} from '@/lib/flow/completion-attempt';
 import { sendFlowTelemetry } from '@/lib/learning/telemetry';
 import { getFubSession,isFubManager,sessionUserId } from '@/lib/fub/session';
 
@@ -38,7 +38,8 @@ export async function POST(request:NextRequest){
   if(kind==='broker.pass'&&!reason)return NextResponse.json({ok:false,error:'A pass reason is required.'},{status:400});
   const operational=kind==='broker.complete'&&operationalNextActionsEnabled()&&currentNextAction(lead,events).admitted;
   const expectedAction=text(body.actionId);
-  const priorCompletion=kind==='broker.complete'?events.find(item=>item.kind==='broker.complete'&&item.leadId===String(lead.id)&&(operational?!!expectedAction&&(item.metadata as any)?.nextAction?.actionId===expectedAction&&item.actorUserId===actor.id:item.decisionSnapshotId===lead.decisionSnapshotId)):null;
+  const attempt=kind==='broker.complete'&&!operational?completionAttempt(lead,events,actor.id):null;
+  const priorCompletion=kind==='broker.complete'?(operational?events.find(item=>item.kind==='broker.complete'&&item.leadId===String(lead.id)&&!!expectedAction&&(item.metadata as any)?.nextAction?.actionId===expectedAction&&item.actorUserId===actor.id):attempt?.duplicate):null;
   if(priorCompletion)return NextResponse.json({ok:true,event:priorCompletion,sync:(priorCompletion.metadata as any)?.fubSync??null,storage:flowStorageStatus(),alert:{configured:false,delivered:false,message:'The completion was already recorded.'},next:'load-next-item',duplicatePrevented:true});
   if(kind==='broker.complete'&&!completionWritebackStatus(spine.mode).enabled)return NextResponse.json({ok:false,error:'FUB completion synchronization is disabled; no action was recorded.'},{status:503});
   let transition:any=null;
@@ -52,12 +53,18 @@ export async function POST(request:NextRequest){
   }
   if(operational)lead=applyOperationalNextAction(lead,events);
   let sync=null;
-  if(kind==='broker.complete'&&!operational)try{sync=await syncCompletionToFub({leadId:String(lead.id),decisionSnapshotId:lead.decisionSnapshotId,actorUserId:actor.id,actorName:actor.name,recommendation:lead.decision.label,outcome,note,cadenceStatus:lead.cadenceStatus,cadenceLabel:lead.cadenceLabel},spine.mode)}catch(error){return NextResponse.json({ok:false,code:'FUB_SYNC_FAILED',error:`Done was not recorded because Follow Up Boss did not confirm the sync. ${error instanceof Error?error.message:'Try again.'}`},{status:502})}
+
   const choicesShown:string[]=Array.isArray(body.choicesShown)?body.choicesShown.slice(0,3).map((value:unknown)=>String(value)):[];
   const choicesShownDetails=choicesShown.map((choiceLeadId,index)=>{const choice=spine.people.items.find((item:any)=>String(item.id)===choiceLeadId);return {leadId:choiceLeadId,rank:index+1,action:choice?.decision?.label||choice?.recommendedAction||'Unknown'}});
   const reportedAction=kind==='broker.complete'?outcome:kind==='broker.skip'?'skip':kind==='broker.pass'?'pass':kind,verificationStatus=kind==='broker.complete'?(sync?'reported-note-readback':'unverified'):'reported';
   let event:FlowEvent={id:randomUUID(),kind,leadId:String(lead.id),decisionSnapshotId:lead.decisionSnapshotId,actorUserId:actor.id,actorName:actor.name,createdAt:new Date().toISOString(),recommendation:lead.decision.label,recommendationShown:lead.decision.label,selectedAction:reportedAction,reportedAction,verificationStatus,priority:lead.decision.urgency,...(outcome?{outcome}:{}),...(reason?{reason}:{}),...(note?{note}:{}),...(returnAt?{returnAt}:{}),metadata:{...(transition?{nextAction:transition}:{}),lane:lead.leadLane,cadenceStatus:lead.cadenceStatus,governanceScore:lead.governanceScore,learningScore:lead.learningScore?.score??null,policyVersion:lead.policyVersion,operationalClocks:lead.operationalClocks,choicesShown:choicesShownDetails,...(sync?{fubSync:sync}:{})}};
-  try{if(operational){const result=await completeObligation(expectedAction,event,{leadId:String(lead.id),decisionSnapshotId:lead.decisionSnapshotId,actorUserId:actor.id,actorName:actor.name,recommendation:currentNextAction(lead,events).plan.label,outcome,note,cadenceStatus:lead.cadenceStatus,cadenceLabel:lead.cadenceLabel,nextAttemptAt:transition.nextAt,confirmedIntent:transition.confirmedIntent},spine.mode);event=result.event;sync=result.sync}else await appendFlowEvent(event)}catch(error){return NextResponse.json({ok:false,code:'FLOW_STORAGE_UNAVAILABLE',error:operational?`Completion is not confirmed in Flow. ${error instanceof Error?error.message:'Refresh before retrying.'}`:'The action could not be stored, so it was not applied. Restore the Render ledger connection and try again.'},{status:503})}
+  try{
+   if(kind==='broker.complete'){
+    const actionId=operational?expectedAction:attempt!.actionId;
+    const result=await completeObligation(actionId,event,{leadId:String(lead.id),decisionSnapshotId:lead.decisionSnapshotId,actorUserId:actor.id,actorName:actor.name,recommendation:operational?currentNextAction(lead,events).plan.label:lead.decision.label,outcome,note,cadenceStatus:lead.cadenceStatus,cadenceLabel:lead.cadenceLabel,...(transition?{nextAttemptAt:transition.nextAt,confirmedIntent:transition.confirmedIntent}:{})},spine.mode);
+    event=result.event;sync=result.sync;
+   }else await appendFlowEvent(event);
+  }catch(error){return NextResponse.json({ok:false,code:'FLOW_STORAGE_UNAVAILABLE',error:`The action is not confirmed in Flow. ${error instanceof Error?error.message:'Refresh before retrying.'}`},{status:503})}
   if(kind==='broker.complete')after(()=>enqueueFlowContactRefresh(String(lead.id)).then(()=>{}));
   const priorSkips=events.filter(item=>item.kind==='broker.skip'&&item.leadId===event.leadId&&item.decisionSnapshotId===event.decisionSnapshotId).length,alertTrigger=kind==='broker.pass'?'broker-pass':kind==='broker.skip'&&(lead.decision.urgency==='Immediate'||priorSkips>=2)?(priorSkips>=2?'repeated-skip':'immediate-item-skipped'):null;
   const alert=alertTrigger?await sendManagementAlert(event,lead,alertTrigger):{configured:Boolean(process.env.VESTA_MANAGEMENT_ALERT_WEBHOOK),delivered:false,message:'No immediate management alert was required.'};

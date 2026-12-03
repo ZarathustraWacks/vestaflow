@@ -1,0 +1,25 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),Module=require('node:module'),ts=require('typescript');
+const root=path.resolve(__dirname,'..'),resolve=Module._resolveFilename;Module._resolveFilename=function(r,p,m,o){return resolve.call(this,r.startsWith('@/')?path.join(root,r.slice(2)):r,p,m,o)};
+require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
+let events=[],saves=[],owner=7;
+const day=86400000,now=Date.now(),lead=()=>({id:'42',assignedUserId:owner,assignedUserName:'Synthetic',stage:'Nurture',leadLane:'buyer',tags:['Longterm Nurture Monthly'],cadenceStatus:'current',decisionSnapshotId:'same',decision:{label:'Call',urgency:'Monitor'},governanceScore:100});
+const storage={available:true,durable:true},sync={delivered:true,simulated:false,resourceId:456};
+const load=Module._load;Module._load=function(r,p,m){
+ if(r==='next/server')return {after:()=>{},NextResponse:{json:(body,options)=>({body,status:options?.status||200})}};
+ if(r==='@/lib/flow/queue-history')return {listFlowQueueEvents:async()=>events};
+ if(r==='@/lib/render/flow-accelerator')return {enqueueFlowContactRefresh:async()=>{}};
+ if(r==='@/lib/fub/service')return {getFlowSpine:async()=>({mode:'live',people:{items:[lead()]},users:{items:[]},tasks:{items:[]}})};
+ if(r==='@/lib/flow/brokers')return {discoverBrokers:()=>[{id:7,name:'Synthetic'}]};
+ if(r==='@/lib/fub/session')return {getFubSession:()=>({}),isFubManager:()=>false,sessionUserId:()=>7};
+ if(r==='@/lib/fub/writeback')return {completionWritebackStatus:()=>({enabled:true})};
+ if(r==='@/lib/flow/store')return {flowStorageStatus:()=>storage,appendFlowEvent:async()=>{throw Error('Completion bypassed protected delivery')}};
+ if(r==='@/lib/flow/complete-obligation')return {completeObligation:async(id,event,input)=>{saves.push({id,input});const saved={...event,id:'saved-'+saves.length,metadata:{...event.metadata,fubSync:sync}};events=[saved,...events];return {event:saved,sync}}};
+ if(r==='@/lib/learning/telemetry')return {sendFlowTelemetry:async()=>({})};
+ if(r==='@/lib/flow/alerts')return {sendManagementAlert:async()=>({})};
+ return load.call(this,r,p,m);
+};
+const route=require('../app/api/flow/actions/route.ts').POST;
+const request=()=>({json:async()=>({kind:'broker.complete',leadId:'42',actorUserId:999,outcome:'Outbound call — no answer'})});
+const old={id:'old',kind:'broker.complete',leadId:'42',actorUserId:7,createdAt:new Date(now-day).toISOString(),decisionSnapshotId:'same',metadata:{fubSync:sync}};
+test('Caleb regression: reopened same-snapshot completion saves today, advances once, and retries use today’s receipt',async()=>{events=[{...old,id:'skip',kind:'broker.skip',createdAt:new Date(now-day+60000).toISOString(),returnAt:new Date(now-1000).toISOString()},old];saves=[];owner=7;const first=await route(request());assert.equal(first.status,200);assert.equal(saves.length,1);assert.match(saves[0].id,/^flow-completion:/);assert.equal(saves[0].input.actorUserId,7);assert.notEqual(first.body.event.id,'old');const retry=await route(request());assert.equal(retry.body.duplicatePrevented,true);assert.equal(retry.body.event.id,first.body.event.id);assert.equal(saves.length,1);});
+test('completion still requires current contact ownership',async()=>{owner=8;const result=await route(request());assert.equal(result.status,403);assert.equal(saves.length,1);owner=7;});
