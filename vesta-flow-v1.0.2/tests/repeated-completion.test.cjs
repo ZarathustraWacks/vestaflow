@@ -1,0 +1,25 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),Module=require('node:module'),ts=require('typescript');
+const root=path.resolve(__dirname,'..'),resolve=Module._resolveFilename;Module._resolveFilename=function(r,p,m,o){return resolve.call(this,r.startsWith('@/')?path.join(root,r.slice(2)):r,p,m,o)};
+require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
+const {completionAttempt}=require('../lib/flow/completion-attempt.ts'),{buildCompletionNote}=require('../lib/fub/writeback.ts'),{completeObligation}=require('../lib/flow/complete-obligation.ts'),{reconcileActionReceipts}=require('../lib/flow/receipts.ts');
+const now=Date.now(),iso=delta=>new Date(now+delta).toISOString(),day=86400000;
+const lead={id:'42',assignedUserId:7,assignedUserName:'Synthetic',stage:'Nurture',leadLane:'buyer',tags:['Longterm Nurture Monthly'],cadenceStatus:'current',decisionSnapshotId:'unchanged',decision:{label:'Call',urgency:'Monitor'},governanceScore:100};
+const done={id:'yesterday',kind:'broker.complete',leadId:'42',actorUserId:7,createdAt:iso(-day),decisionSnapshotId:'unchanged',outcome:'Outbound call — no answer',metadata:{fubSync:{delivered:true,simulated:false,resourceId:123}}};
+const skip={...done,id:'skip',kind:'broker.skip',createdAt:iso(-day+60000),returnAt:iso(-1000)};
+const input={leadId:'42',actorUserId:7,actorName:'Synthetic',decisionSnapshotId:'unchanged',outcome:'Outbound call — no answer'};
+test('an expired skip permits a new attempt even with the same snapshot and outcome',()=>{assert.equal(completionAttempt(lead,[done,skip],7,now).duplicate,null);assert.equal(completionAttempt(lead,[done],7,now).duplicate,done);});
+test('new hand raise and next cadence interval reopen while immediate retries return the saved receipt',()=>{assert.equal(completionAttempt({...lead,handRaiseAt:iso(-1000)},[done],7,now).duplicate,null);assert.equal(completionAttempt(lead,[{...done,createdAt:iso(-31*day)}],7,now).duplicate,null);assert.equal(completionAttempt(lead,[done],8,now).duplicate,null);});
+test('attempt identity survives snapshot refreshes and changes after committed work or new customer intent',()=>{const a=completionAttempt(lead,[done,skip],7,now).actionId;assert.equal(completionAttempt({...lead,decisionSnapshotId:'refreshed'},[skip,done],7,now).actionId,a);assert.notEqual(completionAttempt(lead,[{...done,id:'new',createdAt:iso(-500)}],7,now).actionId,a);assert.notEqual(completionAttempt({...lead,handRaiseAt:iso(-500)},[skip,done],7,now).actionId,a);assert.notEqual(completionAttempt(lead,[skip,done],8,now).actionId,a);});
+test('fresh outcomes get distinct FUB markers and ambiguous retries recover once then advance the queue',async()=>{
+ const actionId=completionAttempt(lead,[skip,done],7,now).actionId;
+ assert.notEqual(buildCompletionNote({...input,actionId}).marker,buildCompletionNote(input).marker);
+ let draft,status,sent=0;const events=[];const sync={delivered:true,simulated:false,resource:'note',resourceId:456};
+ const deps={claimAction:async(id,value)=>{if(!draft){draft=value;return {runKey:id,token:'fence',draft}}return {runKey:id,recoveryToken:'fence',draft}},markActionSending:async()=>{},syncCompletionToFub:async()=>{sent++;throw Error('response lost')},findCompletionInFub:async saved=>{assert.equal(saved.note,'Original');return sync},appendFlowEvent:async e=>events.push(e),finishActionClaim:async()=>{status='complete'}};
+ const event={...done,id:'new',createdAt:iso(0)};
+ await assert.rejects(completeObligation(actionId,event,{...input,note:'Original'},'live',deps),/response lost/);
+ const result=await completeObligation(actionId,event,{...input,note:'Changed retry'},'live',deps);
+ assert.equal(sent,1);assert.equal(status,'complete');assert.equal(events.length,1);assert.equal(result.event.createdAt,iso(0));
+ const queue={brokerId:7,queue:[{leadId:'42',effectiveOwnerId:7,lead,lastEvent:skip}],customers:[lead]};
+ assert.equal(reconcileActionReceipts(queue,[{event:result.event,lead}]).queue.length,0);
+ assert.equal(completionAttempt(lead,[...events,skip,done],7,now).duplicate.id,result.event.id);
+});
