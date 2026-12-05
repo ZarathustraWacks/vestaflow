@@ -9,7 +9,7 @@ export function workingDraft(w:Workspace,c:Context,id:string,body:string,now=new
 }
 // The baseline excludes publication IDs, but retains customer intent and safety
 // fields. A new publication alone must not erase a broker's choices.
-export const evidenceKey=(c:Context)=>{const {snapshotId,...fields}=c;return JSON.stringify(fields)};
+export const evidenceKey=(c:Context)=>{const {snapshotId,messageRuleSet,...fields}=c;return JSON.stringify(fields)};
 export function rememberEditor(w:Workspace,c:Context,baseline:Context,holdReason=''):Workspace{
  restore(w);if(c.leadId!==baseline.leadId)throw new Error('Editor contact does not match current evidence.');
  return {...w,selectedLeadId:c.leadId,editors:{...w.editors,[c.leadId]:{context:{...c,consent:false,identityVerified:false},baseKey:evidenceKey(baseline),holdReason:holdReason.slice(0,2000)}}};
