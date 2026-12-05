@@ -4,10 +4,10 @@ import {MESSAGE_POLICY_VERSION,messageLanguage,recordedTopic,coachingSources} fr
 import {connectedProposal,type NurturePacket,type Selection} from './nurture/connection';
 import type {Proposal} from './nurture/engine';
 export type Context={leadId:string;name:string;stage:string;source:string;lane:string;consent:boolean;dnc:boolean;sourceDnc:boolean;pathId:string;outcomeId:string;condition:string;conditionCleared:boolean;managerReason:string;identityVerified:boolean;channel:'sms'|'email';snapshotId:string;cadencePlanningRequired?:boolean;messagePolicyVersion?:string;topicPathId?:string;nurture?:NurturePacket;nurtureSelection?:Selection};
-export type Draft={id:string;leadId:string;snapshotId:string;body:string;revision:number;contextKey:string;approvedKey:string|null;pathId:string;outcomeId:string;at:string;mode:'review-only';status:'draft'|'approved'|'held'|'simulated-delivery'|'simulated-failure';nurture?:Proposal};
+export type Draft={id:string;leadId:string;snapshotId:string;body:string;revision:number;contextKey:string;approvedKey:string|null;pathId:string;outcomeId:string;at:string;mode:'review-only';status:'draft'|'approved'|'held'|'simulated-delivery'|'simulated-failure';restoredFrom?:string;nurture?:Proposal};
 export type History={id:string;leadId:string;body:string;at:string;decisionId:string;kind:'proposed'|'edited'|'simulated-delivery'|'simulated-failure'};
 export type Result={id:string;decisionId:string;kind:'customer_response'|'appointment_set';at:string;appointmentId?:string;verification:'simulated'};
-export type TrainingCandidate={id:string;decisionId:string;leadId:string;revision:number;snapshotId:string;draftContextKey:string;originalBody:string;editedBody:string;reason:string;context:Context;at:string;reviewStatus:'pending';trainingEligible:false;sent:false};
+export type TrainingCandidate={id:string;decisionId:string;leadId:string;revision:number;snapshotId:string;draftContextKey:string;originalBody:string|null;editedBody:string;reason:string;context:Context;at:string;reviewStatus:'pending';trainingEligible:false;sent:false};
 export type EditorState={context:Context;baseKey:string;holdReason:string};
 export type Workspace={version:1;history:History[];drafts:Draft[];results:Result[];held:TrainingCandidate[];editors?:Record<string,EditorState>;selectedLeadId?:string};
 export const emptyWorkspace=():Workspace=>({version:1,history:[],drafts:[],results:[],held:[]});
@@ -120,7 +120,8 @@ function review(w:Workspace,c:Context,id:string,preparation:boolean):Workspace{
   if(check.status!=='broker-review'||check.contentId!==d.nurture.contentId)throw new Error('Review the nurture evidence again before copying: '+(check.status==='hold'?check.reason:'selected wording changed'));
  }
  if(!d.body.trim())throw new Error('The proposed message is empty.');
- if(w.history.some(h=>h.decisionId!==id&&normalize(h.body)===normalize(d.body)))throw new Error('This wording was already proposed. Edit it or generate a distinct version.');
+ const restored=new Set<string>();let origin=d.restoredFrom;while(origin&&!restored.has(origin)){const parent=w.drafts.find(x=>x.id===origin);if(!parent||parent.leadId!==c.leadId||!['draft','approved'].includes(parent.status)||w.history.some(h=>h.decisionId===origin&&h.kind==='simulated-delivery'))break;restored.add(origin);origin=parent.restoredFrom;}
+ if(w.history.some(h=>h.decisionId!==id&&!restored.has(h.decisionId)&&normalize(h.body)===normalize(d.body)))throw new Error('This wording was already proposed. Edit it or generate a distinct version.');
  return {...w,drafts:w.drafts.map(x=>x.id===id?{...x,status:'approved',approvedKey:contextKey(c)+'|'+x.revision+'|'+x.body}:x)};
 }
 export function simulate(w:Workspace,c:Context,id:string,success:boolean,eventId:string,now=new Date()):Workspace{
@@ -143,7 +144,7 @@ export function hold(w:Workspace,c:Context,id:string,reason:string,eventId:strin
  if(Date.parse(d.at)>now.getTime())throw new Error('A held example cannot precede its draft.');
  if(checked.held.length>=20000)throw new Error('Model-review history is full; export and review it first.');
  const original=checked.history.find(h=>h.decisionId===id&&h.kind==='proposed');
- const candidate:TrainingCandidate={id:eventId,decisionId:id,leadId:d.leadId,revision:d.revision,snapshotId:d.snapshotId,draftContextKey:d.contextKey,originalBody:original?.body||d.body,editedBody:d.body,reason:reason.trim().slice(0,2000),context:{...c},at:now.toISOString(),reviewStatus:'pending',trainingEligible:false,sent:false};
+ const candidate:TrainingCandidate={id:eventId,decisionId:id,leadId:d.leadId,revision:d.revision,snapshotId:d.snapshotId,draftContextKey:d.contextKey,originalBody:original?.body??null,editedBody:d.body,reason:reason.trim().slice(0,2000),context:{...c},at:now.toISOString(),reviewStatus:'pending',trainingEligible:false,sent:false};
  return {...checked,drafts:checked.drafts.map(x=>x.id===id?{...x,status:'held',approvedKey:null}:x),held:[...checked.held,candidate]};
 }
 export function exportReview(w:Workspace,c:Context){return {contract:'vesta-appointment-message-v1',messagePolicyVersion:MESSAGE_POLICY_VERSION,coachingSources,appointmentPlan:messagePlan(c),mode:'simulation',productionWrites:false,dispatchEnabled:false,trainingEligible:false,brokerCredit:false,timerEffect:'none',appointmentSetVerified:false,historyScope:'this browser only; cross-device delivery deduplication not configured',context:c,trainingCandidates:w.held||[],
