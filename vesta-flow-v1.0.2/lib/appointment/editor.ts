@@ -1,4 +1,12 @@
-import {restore,contextFor,contextKey,type Context,type Workspace} from './engine';
+import {restore,prepare,contextFor,contextKey,type Context,type Workspace,type Draft} from './engine';
+// A human can compose while a scenario is unfinished. This draft cannot be
+// copied until it is explicitly rebased onto a successfully prepared context.
+export function workingDraft(w:Workspace,c:Context,id:string,body:string,now=new Date(),restoredFrom?:string):Workspace{
+ restore(w);if(w.drafts.length>=20000||w.history.length>=20000||w.drafts.some(d=>d.id===id)||!id||body.length>1800)throw Error('Invalid working draft.');
+ const origin=w.drafts.find(d=>d.id===restoredFrom&&d.leadId===c.leadId&&['draft','approved'].includes(d.status));
+ const draft:Draft={...(origin?{restoredFrom:origin.id}:{}),id,leadId:c.leadId,snapshotId:c.snapshotId,body,revision:2,contextKey:'unreviewed:'+contextKey(c),approvedKey:null,pathId:c.pathId,outcomeId:c.outcomeId,at:now.toISOString(),mode:'review-only',status:'draft'};
+ return {...w,drafts:[...w.drafts,draft],history:[...w.history,{id:'working:'+id,leadId:c.leadId,body,at:draft.at,decisionId:id,kind:'edited'}]};
+}
 // The baseline excludes publication IDs, but retains customer intent and safety
 // fields. A new publication alone must not erase a broker's choices.
 export const evidenceKey=(c:Context)=>{const {snapshotId,...fields}=c;return JSON.stringify(fields)};
@@ -26,4 +34,13 @@ export function saveWorkingText(w:Workspace,id:string,body:string,now=new Date()
 export function persistWorkspace(storage:Pick<Storage,'getItem'|'setItem'>,key:string,expected:string|null,next:Workspace){
  if(storage.getItem(key)!==expected)throw new Error('Another tab changed these saved drafts. Your text is still here. Export it before reloading.');
  const encoded=JSON.stringify(restore(next));storage.setItem(key,encoded);return encoded;
+}
+
+// Validate a fresh proposal, then explicitly review the saved human draft against
+// that context. Retaining its ID avoids mistaking its own edits for a resend.
+export function rebaseWorkingText(w:Workspace,c:Context,id:string,probeId:string):Workspace{
+ const prior=w.drafts.filter(d=>d.leadId===c.leadId).at(-1);
+ if(!prior||prior.id!==id||!['draft','approved'].includes(prior.status))throw Error('Choose an editable draft for this contact.');
+ const checked=prepare(w,c,probeId),fresh=checked.drafts.at(-1)!;
+ return {...w,drafts:w.drafts.map(d=>d.id===id?{...d,contextKey:contextKey(c),snapshotId:c.snapshotId,pathId:c.pathId,outcomeId:c.outcomeId,nurture:fresh.nurture,status:'draft',approvedKey:null,revision:d.revision+1}:d)};
 }
