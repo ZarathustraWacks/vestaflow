@@ -1,5 +1,6 @@
 'use client';
 import ConversationIntelligence from './shilo/ConversationIntelligence';
+import TranscriptFacts from './shilo/TranscriptFacts';
 import {operationalNextActionsEnabled} from '@/lib/next-action/operational';
 import NextActionReview,{NextActionPanel,nextActionPreviewEnabled} from './NextActionPreview';
 import SmartListWorkspace from './SmartListWorkspace';
@@ -156,7 +157,7 @@ function BrokerFlow({item,choices,selectedLeadId,onSelect,broker,completedToday,
   {lead.nextAction&&<div className="flowNotice"><div><b>Next objective: {lead.nextAction.plan.objective}</b><p>{lead.nextAction.nextAt?`Next time: ${fmt(lead.nextAction.nextAt)}`:lead.nextAction.plan.dueBasis}</p><small>Resolved when: {lead.nextAction.plan.resolvesWhen}</small></div></div>}<div className="whyNow"><div><span>Why now</span><b>{(lead.operationalResponseSlaStatus??lead.responseSlaStatus)==='pending'?'Active hand raise is inside the first-contact window.':(lead.operationalResponseSlaStatus??lead.responseSlaStatus)==='breached'?'The lead follow-up window elapsed; broker responsibility is unverified.':lead.cadenceStatus==='overdue'?`${lead.cadenceLabel} is overdue.`:lead.engagementBand}</b></div><div><span>Last activity</span><b>{fmt(lead.lastActivityAt)}</b></div><div><span>Last communication</span><b>{fmt(lead.lastCommunicationAt)}</b></div><div><span>Next obligation</span><b>{lead.nextActionSource?`${lead.nextActionSource} · ${fmt(lead.nextActionAt)}`:'None visible'}</b></div></div>
   <div className="inaction"><b>If no action is taken</b><p>{item.consequence}</p></div>
   {!actionsAvailable&&<p className="skipHistory">Live intelligence is connected. Outcome, skip, and pass controls will return when action storage reconnects.</p>}
-  <ConversationIntelligence brokerId={item.effectiveOwnerId} contactId={String(lead.id)} brief/>
+  <TranscriptFacts contactId={String(lead.id)}/><ConversationIntelligence brokerId={item.effectiveOwnerId} contactId={String(lead.id)} brief/>
   <div className="brokerActions"><button className="complete" disabled={!actionsAvailable||!completionSyncAvailable} onClick={()=>onAction('complete')}>Done &amp; sync to FUB</button><button disabled={!actionsAvailable} onClick={()=>onAction('skip')}>Skip this</button><button className="pass" disabled={!actionsAvailable} onClick={()=>onAction('pass')}>Pass on lead</button><button className="details" onClick={onDetails}>View full intelligence</button></div>
   {item.skipCount>0&&<p className="skipHistory">This item has been skipped {item.skipCount} time{item.skipCount===1?'':'s'} under the current intelligence snapshot.</p>}
   </section></>;
