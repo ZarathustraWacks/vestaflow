@@ -1,4 +1,5 @@
 'use client';
+import TranscriptFacts from './shilo/TranscriptFacts';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {paths,outcomes} from '@/lib/appointment/catalog';
 import {prepare,preparationGate,contextFor,contextKey,draftDisposition,messagePlan,edit,emptyWorkspace,exportReview,hold,reviewDraft,restore,type Context,type Workspace} from '@/lib/appointment/engine';
@@ -61,7 +62,7 @@ export default function AppointmentMessages({contacts=[],initialLeadId,scope='te
    <div className={styles.contactHeader}><div><h3>{context.name||lead.name}</h3><p>{evidence?messageHistoryLabel(evidence):lead.messageReason} · {evidence?.cadenceLabel||lead.cadenceLabel||'Cadence review'} · {evidence?.cadenceStatus||lead.cadenceStatus}</p></div><label>Send as<select value={context.channel} onChange={e=>changeChannel(e.target.value as Context['channel'])}><option value="sms">Text message</option><option value="email">Email</option></select></label></div>
    <p className={styles.muted}>{evidenceLoading?'Checking current FUB history and preparing your suggestion…':blocked||`Next step: ${plan.goal}. Focus: ${plan.focus}.`}</p>
    {context.nurture&&<NurtureScenario context={context} disabled={!ready||copying||storageConflict||evidenceLoading} onChange={nurtureSelection=>update({nurtureSelection})}/>}
-   <label>Your message<textarea aria-label="Editable proposed message" rows={5} maxLength={1800} value={body} disabled={!canEdit} onChange={e=>changeBody(e.target.value)} placeholder={evidenceLoading?'Preparing your message…':blocked?'Resolve the issue above before messaging.':'Write your message here. Review the scenario and context before copying.'}/></label>
+   <TranscriptFacts contactId={selected}/><label>Your message<textarea aria-label="Editable proposed message" rows={5} maxLength={1800} value={body} disabled={!canEdit} onChange={e=>changeBody(e.target.value)} placeholder={evidenceLoading?'Preparing your message…':blocked?'Resolve the issue above before messaging.':'Write your message here. Review the scenario and context before copying.'}/></label>
    {draft?.nurture&&context.channel==='email'&&<p className={styles.muted}>Email subject: {draft.nurture.subject}</p>}
    {draft?.nurture&&<p className={styles.muted}>{draft.nurture.signalCode} · {draft.nurture.approachId} · Next: {draft.nurture.appointmentPurpose}. {draft.nurture.onReply.question}</p>}
    {saveState&&<p className={styles.muted} role="status">{saveState}</p>}
