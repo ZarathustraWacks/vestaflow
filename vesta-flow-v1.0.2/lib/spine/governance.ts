@@ -47,10 +47,16 @@ export function enrichLead(base:Omit<NormalizedLead,'ageBand'|'engagementBand'|'
  // Keep the lead-level follow-up clock while withholding broker compliance.
  const sla:NormalizedLead['responseSlaStatus']=isOperationalLead(base)&&base.handRaiseAt?'unknown':'not-applicable';
  const raised=timestamp(base.handRaiseAt),contacted=timestamp(base.lastCommunicationAt),brokerAction=timestamp(brokerActionAt),contactAfterRaise=raised!==null&&brokerAction!==null&&brokerAction>=raised?brokerAction:null,appointment=timestamp(nextAppointmentAt),cadenceDue=timestamp(cadence.dueAt);
+ const raw=(base.raw||{}) as Record<string,unknown>;
+ const incoming=/^(import|historical api)$/i.test(String(raw.createdVia||''))||/^(import|sisu|zenlist)$/i.test(base.source?.trim()||'')?null:timestamp(base.createdAt);
+ const observedFirstCall=timestamp(base.firstRecordedOutboundCall?.at??null);
+ const firstCall=incoming!==null&&observedFirstCall!==null&&observedFirstCall>=incoming&&observedFirstCall<=now?observedFirstCall:null;
+ const firstDeadline=incoming===null?null:incoming+5*60000;
  const operationalClocks:OperationalClock[]=[
   clock('route-acceptance','Route acceptance',raised===null?null:raised+5*60000,null,'Accept or decline the routed lead.','ambiguous',now),
   clock('initial-acknowledgement','Initial acknowledgement',raised===null?null:addCentralBusinessMinutes(raised,1),contactAfterRaise,'Send the approved acknowledgement.','proposed',now),
   clock('first-contact-attempt','Lead follow-up clock (not broker compliance)',raised===null?null:addCentralBusinessMinutes(raised,240),contactAfterRaise,'Log a qualifying outbound call, text, or email.','approved',now),
+  clock('first-outbound-call','Original incoming: first outbound call within five minutes',firstDeadline,firstCall,'Log the first outbound call attempt after original intake.',firstCall===null&&firstDeadline!==null&&now>firstDeadline?'ambiguous':'approved',now),
   clock('meaningful-contact','Meaningful contact',raised===null?null:addCentralBusinessMinutes(raised,240),null,'Record a connected conversation or documented disposition.','proposed',now),
   clock('appointment-confirmation','Appointment confirmation',appointment===null?null:appointment-2*3600000,null,'Confirm the appointment through an approved channel.','approved',now),
   clock('ongoing-cadence','Ongoing cadence',cadenceDue,cadence.status==='current'||cadence.status==='not-required'?contacted:null,'Complete and document the required follow-up.','approved',now),

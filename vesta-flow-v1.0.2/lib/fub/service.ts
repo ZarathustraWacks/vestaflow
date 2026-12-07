@@ -6,7 +6,7 @@ import { cached } from '@/lib/cache/memory';
 import { demoLeads, demoTasks, demoUsers } from '@/lib/demo/data';
 import { shouldUseDemo, getConfig } from './config';
 import { fubRequest, paginate } from './client';
-import { normalizeAppointment, normalizePersonBase, normalizeTask, normalizeUser } from './normalize';
+import { normalizeAppointment, normalizePersonBase, resolveCadenceCommunication, normalizeTask, normalizeUser } from './normalize';
 import { enrichLead, agentRollups } from '@/lib/spine/governance';
 import { buildTimeline } from '@/lib/spine/timeline';
 import { NormalizedTask, NormalizedUser, NormalizedLead } from '@/lib/domain/types';
@@ -64,7 +64,16 @@ async function compileOperationalSnapshot(snapshot:OperationalSnapshot){
  const behaviorByPerson=new Map((snapshot.communicationBehaviorIndex||[]).map((item:any)=>[String(item.personId),item]));
  const claimByPerson=new Map<string,any>();
  for(const item of snapshot.claimCallIndex||[]){const key=String((item as any).personId);if(!claimByPerson.has(key))claimByPerson.set(key,item);}
- const withEvidence=(item:any)=>{const id=String(item?.id??'');const communication=communicationByPerson.get(id);const evidenceSummary={communication:communication||null,behavior:behaviorByPerson.get(id)||null,claim:claimByPerson.get(id)||null};if(!communication)return {...item,vestaEvidence:evidenceSummary};const channel=String((communication as any).channel||'').toLowerCase(),at=(communication as any).lastCommunicationAt,baseCommunication={...(item.communication||{})};if(channel==='call')baseCommunication.lastOutgoingCall=at;if(channel==='text')baseCommunication.lastTextSentAt=at;if(channel==='email')baseCommunication.lastEmailSentAt=at;return {...item,communication:baseCommunication,vestaEvidence:evidenceSummary};};
+ const withEvidence=(item:any)=>{
+  const id=String(item?.id??''),communication=communicationByPerson.get(id) as {channel?:string;lastCommunicationAt?:string}|undefined;
+  const vestaEvidence={communication:communication||null,behavior:behaviorByPerson.get(id)||null,claim:claimByPerson.get(id)||null};
+  const evidenceAt=communication?.lastCommunicationAt;
+  const currentOutreach=resolveCadenceCommunication(item).brokerOutreachAt;
+  if(!evidenceAt||!Number.isFinite(Date.parse(evidenceAt))||(currentOutreach&&Date.parse(currentOutreach)>=Date.parse(evidenceAt)))return {...item,vestaEvidence};
+  const field=communication?.channel==='call'?'lastOutboundCallAt':communication?.channel==='text'?'lastOutboundTextAt':communication?.channel==='email'?'lastOutboundEmailAt':null;
+  return field?{...item,[field]:evidenceAt,vestaEvidence}:{...item,vestaEvidence};
+ };
+
  const normalized=snapshot.collections.people.map(withEvidence).map(item=>applyRoutingContext(enrichLead(normalizePersonBase(item,userMap),taskItems,appointmentItems)));
  const localScores=localScoreLeads(normalized),peopleItems=normalized.map((lead,i)=>({...lead,learningScore:localScores[i]}));
  const people={mode:'live' as const,items:peopleItems,pages:Math.max(1,Math.ceil(peopleItems.length/100)),cache:'vercel-persistent',metadata:{snapshotId:snapshot.snapshotId,contractVersion:snapshot.contractVersion,counts:snapshot.counts},visited:[],appointmentConnector:{available:true,pages:Math.max(1,Math.ceil(appointmentItems.length/100)),cache:'render-snapshot',visibility:'Latest appointments present in the completed Render FUB mirror.',error:null}};
