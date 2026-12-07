@@ -346,3 +346,17 @@ test('Cold Leads cannot enter the broker queue or critical follow-up automation'
  assert.deepEqual(buildFlowQueue([critical],[],7),[]);
  assert.deepEqual(afternoonCandidates([critical],new Date('2026-09-14T21:00:00Z')),[]);
 });
+
+test('the original first call and recent cadence retain their own timestamps',()=>{
+ const realNow=Date.now;
+ Date.now=()=>Date.parse('2026-12-07T18:00:00Z');
+ try{
+  const base=person({created:'2026-07-11T13:10:51Z',source:'Zillow Preferred',lastOutgoingCall:'2026-11-02T10:00:00Z',
+   vestaEvidence:{behavior:{firstRecordedOutboundCall:{at:'2026-07-11T13:11:56Z',actorId:'48',callId:'100666',source:'fub-calls'}}}});
+  const lead=enrichLead(base,[]);
+  const first=lead.operationalClocks.find(item=>item.key==='first-outbound-call');
+  assert.equal(first.status,'met');
+  assert.equal(first.clearedAt,'2026-07-11T13:11:56.000Z');
+  assert.equal(lead.brokerOutreachAt,'2026-11-02T10:00:00Z');
+ }finally{Date.now=realNow;}
+});
