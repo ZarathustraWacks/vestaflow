@@ -23,8 +23,8 @@ test('all 1080 original variants render with traceable customer-detail hooks and
 function adapterInput(entry,channel='sms'){
  const sel={templateId:entry.id,phase:'opening',sourceIds:['crm:proof'],reference:'you prefer a home near your daughter',reviewed:true,reviewedAt:now,revision:'fixture',hookMode:'noted',values:{},bindings:{}};
  const fields=adapter.situationFields(sel,channel);for(const k of fields){sel.values[k]=k==='supported_channels'?(channel==='sms'?'text messages':'email'):k==='resource_link'?'https://example.test/resource':k.replaceAll('_',' ');sel.bindings[k]='crm:proof';}
- const text=Object.values(sel.values).join('; ')+'; you prefer a home near your daughter';
- const packet={version:c.COMPOSE_VERSION,personId:person,revision:'fixture',sources:[{id:'crm:proof',kind:'crm-note',topic:'needs',text,at,rank:80,usable:true,reason:'Synthetic reviewed source',references:[]}],coverage:{},warnings:[],omitted:0,sourceCounts:{'crm-note':1},contactPreferenceReview:false,timingHold:false,delivery:{ownerId:'7',brokerName:'Synthetic Broker',coverageComplete:true,cadenceDue:true,conversations:[],outbound:[]}};
+ const text=Object.values(sel.values).join('; ')+'; you prefer a home near your daughter. Customer requests a property discussion about buying a home; timing, lease, relocation, preapproval and budget need review. Follow-up call requested.';
+ const packet={version:c.COMPOSE_VERSION,personId:person,revision:'fixture',sources:[{id:'crm:proof',kind:entry.techniqueId==='OUT-041'?'customer-message':'confirmed-transcript',topic:'needs',text,at,rank:80,usable:true,reason:'Synthetic reviewed source',references:[]}],coverage:{},warnings:[],omitted:0,sourceCounts:{'crm-note':1},contactPreferenceReview:false,timingHold:false,delivery:{ownerId:'7',brokerName:'Synthetic Broker',coverageComplete:true,cadenceDue:true,conversations:[],outbound:[]}};
  return {leadId:person,name:'Jordan',channel,packet,selection:sel,waiting:false,now:new Date(now)};
 }
 test('every approach reaches the evidence adapter; property claims retain their verification hold',()=>{

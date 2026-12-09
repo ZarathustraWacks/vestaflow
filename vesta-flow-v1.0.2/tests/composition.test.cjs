@@ -11,10 +11,10 @@ const transcript=(facts=[fact()])=>({ok:true,personId:id,facts,confirmed:facts.f
 const summary=()=>({ok:true,calls:[{id:'s1',contactId:id,identityVerified:true,analysisComplete:true,summary:'FHA approval is already complete.',at}]});
 const selection=p=>({...c.defaultComposeSelection(p,'Keisha Example'),reviewed:true,reviewedAt:new Date().toISOString()});
 test('dialogue outranks summaries and every inserted detail retains source passages',()=>{
- const d=detail();d.collections.textMessages=[{id:1,personId:id,direction:'inbound',message:'Could we talk about the next step?',created:at}];d.collections.events=[{id:2,personId:id,type:'Saved Property',description:'Viewed a condo',created:at}];
+ const d=detail();d.collections.textMessages=[{id:1,personId:id,direction:'inbound',message:'Could we talk about the FHA spot approval next step?',created:at}];d.collections.events=[{id:2,personId:id,type:'Saved Property',description:'Viewed a condo',created:at}];
  const p=c.composePacket(d,transcript(),summary());assert.equal(p.sources[0].kind,'confirmed-transcript');assert.equal(p.sources.find(s=>s.kind==='summary').usable,false);assert.equal(p.sources.find(s=>s.kind==='property-activity').usable,false);
  const proposal=c.composeProposal({leadId:id,name:'Keisha',channel:'sms',packet:p,selection:selection(p),waiting:false});
- assert.match(proposal.body,/you need FHA spot approval/i);assert.doesNotMatch(proposal.body,/approval is already complete/);assert.equal(proposal.receipt.selectedSources[0].references[0].id,'call:call1:digest1:4');
+ assert.match(proposal.body,/FHA spot approval/i);assert.equal(proposal.templateId,'OUT-041-B');assert.doesNotMatch(proposal.body,/approval is already complete/);assert.equal(proposal.receipt.selectedSources[0].references[0].id,'fub:textMessages:1');assert.equal(p.sources.find(s=>s.kind==='confirmed-transcript').references[0].id,'call:call1:digest1:4');
 });
 test('wrong customer, stale review and unresolved newer evidence fail closed',()=>{
  const p=c.composePacket(detail(),{...transcript(),personId:'999'},summary());assert.equal(p.coverage.transcripts,false);assert.ok(!p.sources.some(s=>s.kind.includes('transcript')));
