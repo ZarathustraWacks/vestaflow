@@ -67,8 +67,8 @@ test('message search opens Vesta IDs, keeps lookup scoped and preserves queue re
 test('composer reviews transcript details, drafts grounded wording and preserves edits when evidence changes',async()=>{
  const ce=require('../lib/appointment/composition.ts'),storage=new Map();global.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};global.window={addEventListener(){},removeEventListener(){},setTimeout,clearTimeout};
  const previousFetch=global.fetch;global.fetch=async(input,init)=>init?.method==='POST'?Response.json({ok:true,durable:true,id:JSON.parse(init.body).id}):Response.json({ok:true,durable:true,items:[],nextBefore:null});
- const base={id:'146742',name:'Keisha Example',stage:'Lead',source:'Website',leadLane:'buyer',phones:['5550100']};let revision=1;
- const current=()=>{const at=new Date(Date.now()-60000).toISOString(),detail={lead:base,collections:{},availability:{}};return {...base,compositionEvidence:ce.composePacket(detail,{ok:true,personId:'146742',facts:[{id:'fha',kind:'condition',topic:'financing',text:'Keisha needs FHA spot approval for the intended unit.',status:'confirmed',revision,evidence:[{callId:'c1',digest:'d1',segment:4,quote:'FHA approval is needed for the unit.'}]}],coverage:{}},null)}};
+ const base={id:'146742',name:'Keisha Example',stage:'Lead',source:'Website',leadLane:'buyer',phones:['5550100'],assignedUserId:7,assignedUserName:'Synthetic Broker'};let revision=1;
+ const current=()=>{const at=new Date(Date.now()-60000).toISOString(),detail={lead:base,collections:{},availability:{notes:{ok:true},calls:{ok:true},textMessages:{ok:true}}};return {...base,compositionEvidence:ce.composePacket(detail,{ok:true,personId:'146742',facts:[{id:'fha',kind:'condition',topic:'financing',text:'Keisha needs FHA spot approval for the intended unit.',status:'confirmed',revision,evidence:[{callId:'c1',digest:'d1',segment:4,quote:'FHA approval is needed for the unit.'}]}],coverage:{}},null)}};
  let tree;
  try{
   await act(async()=>{tree=create(React.createElement(AppointmentMessages,{scope:'compose-evidence',brokerId:7,contacts:[base],loadContact:async()=>({lead:current()})}));await delay(20)});
@@ -88,8 +88,8 @@ test('copy rechecks current transcript evidence and retains wording if the sourc
  const previousFetch=global.fetch,previousClipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');let copies=0;
  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{copies++}}});
  global.fetch=async(input,init)=>init?.method==='POST'?Response.json({ok:true,durable:true,id:JSON.parse(init.body).id}):Response.json({ok:true,durable:true,items:[],nextBefore:null});
- const base={id:'146742',name:'Keisha Example',stage:'Lead',source:'Website',leadLane:'buyer',phones:['5550100']};let revision=1;
- const current=()=>({...base,compositionEvidence:ce.composePacket({lead:base,collections:{},availability:{}},{ok:true,personId:'146742',facts:[{id:'fha',text:'Keisha needs FHA spot approval for the unit.',status:'confirmed',revision,evidence:[{callId:'c1',digest:'d1',segment:4,quote:'FHA approval is needed.'}]}],coverage:{}},null)});
+ const base={id:'146742',name:'Keisha Example',stage:'Lead',source:'Website',leadLane:'buyer',phones:['5550100'],assignedUserId:7,assignedUserName:'Synthetic Broker'};let revision=1;
+ const current=()=>({...base,compositionEvidence:ce.composePacket({lead:base,collections:{},availability:{notes:{ok:true},calls:{ok:true},textMessages:{ok:true}}},{ok:true,personId:'146742',facts:[{id:'fha',text:'Keisha needs FHA spot approval for the unit.',status:'confirmed',revision,evidence:[{callId:'c1',digest:'d1',segment:4,quote:'FHA approval is needed.'}]}],coverage:{}},null)});
  let tree;
  try{
   await act(async()=>{tree=create(React.createElement(AppointmentMessages,{scope:'compose-copy',brokerId:7,contacts:[base],loadContact:async()=>({lead:current()})}));await delay(20)});

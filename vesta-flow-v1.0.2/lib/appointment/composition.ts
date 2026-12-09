@@ -1,17 +1,12 @@
+import {nurturePacket} from './nurture/connection';
+import {situationApproaches} from './nurture/detail-hooks';
+import {libraryComposition,suggestedFields} from './nurture/context-compose';
 /** Customer-scoped evidence for review-only composition; summaries never outrank dialogue. */
-export const COMPOSE_VERSION='transcript-first-v1';
+export const COMPOSE_VERSION='transcript-situations-v2';
 export type ComposeSource={id:string;kind:string;topic:string;text:string;at:string;rank:number;usable:boolean;reason:string;references:{id:string;quote:string;speaker?:string;at?:string}[]};
-export type ComposePacket={version:string;personId:string;revision:string;sources:ComposeSource[];warnings:string[];coverage:Record<string,boolean>;omitted:number;sourceCounts:Record<string,number>;contactPreferenceReview:boolean;timingHold:boolean};
-export type ComposeSelection={templateId:string;sourceIds:string[];reference:string;reviewed:boolean;revision:string};
-export const composeTemplates=[
- {id:'detail-check',label:'Check the customer’s current needs',value:'I can use that to narrow the next steps around what matters to you.',ask:'Would a short planning call be useful?'},
- {id:'condition',label:'Clarify a condition or financing step',value:'Once we know where that stands, we can work through the next step together.',ask:'Would you prefer a quick call or to update me here?'},
- {id:'alternative',label:'Offer another way to approach the search',value:'Rather than only waiting for an exact match, we could compare a couple of approaches against your priorities.',ask:'Would you be open to a short call to weigh the trade-offs?'},
- {id:'connection',label:'Build on a family or property connection',value:'That connection can help us focus the search on the right fit.',ask:'Would it help to talk through which options to prioritize?'},
- {id:'follow-through',label:'Follow through on a recorded next step',value:'I want to make sure the next step is useful to you.',ask:'What would you like us to tackle next?'},
- {id:'reply',label:'Respond to the customer’s latest message',value:'I want to understand what you need before suggesting a next step.',ask:'Would you prefer to continue here or talk briefly?'},
- {id:'timing',label:'Respect timing and agree a check-in',value:'We can keep the timing in your hands.',ask:'Would you like to choose a later check-in, or reach out when you are ready?'}
-] as const;
+export type ComposePacket={version:string;personId:string;revision:string;sources:ComposeSource[];warnings:string[];coverage:Record<string,boolean>;omitted:number;sourceCounts:Record<string,number>;contactPreferenceReview:boolean;timingHold:boolean;delivery:{ownerId:string;brokerName:string;coverageComplete:boolean;cadenceDue:boolean;pendingReplyAt?:string;conversations:any[];outbound:{id:string;body:string;at:string;brokerId:string;channel:string}[]}};
+export type ComposeSelection={templateId:string;sourceIds:string[];reference:string;reviewed:boolean;revision:string;phase?:'opening'|'follow-up'|'alternate-angle';values?:Record<string,string>;bindings?:Record<string,string>;hookMode?:'noted'|'check'|'none';reviewedAt?:string};
+export const composeTemplates=situationApproaches;
 const clean=(v:unknown,max=420)=>String(v??'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,max);
 const time=(v:any)=>{const s=String(v||'');return Number.isFinite(Date.parse(s))?s:''};
 const fingerprint=(value:string)=>{let a=2166136261,b=5381;for(let i=0;i<value.length;i++){a=Math.imul(a^value.charCodeAt(i),16777619);b=Math.imul(b,33)^value.charCodeAt(i)}return (a>>>0).toString(16)+(b>>>0).toString(16)};
@@ -66,7 +61,9 @@ export function composePacket(detail:any,transcripts:any,shilo:any,now=Date.now(
  const contactPreferenceReview=!!latest&&contactStop(latest.text)||activeFacts.some((f:any)=>contactStop(clean(f.text)));
  const timingHold=!!latest&&pauseRequest(latest.text)||activeFacts.some((f:any)=>f.status==='confirmed'&&pauseRequest(clean(f.text)));
  const omitted=sources.length-selected.length;
- const packet={allEvidenceKey:fingerprint(JSON.stringify(sources)),version:COMPOSE_VERSION,personId,sources:selected,warnings:[...new Set(warnings)],coverage,omitted,sourceCounts:counts,contactPreferenceReview,timingHold};
+ const nurture=nurturePacket(detail.lead,detail.collections,detail.availability,true);
+ const delivery={ownerId:nurture.ownerId,brokerName:nurture.brokerName,coverageComplete:nurture.coverageComplete,cadenceDue:nurture.cadenceDue,pendingReplyAt:nurture.pendingReplyAt,conversations:nurture.sources.filter(s=>s.connected&&s.brokerId===nurture.ownerId).map(s=>({personId,sourceId:s.id,at:s.at,senderBrokerId:nurture.ownerId,participants:[nurture.ownerId],channel:'call',personal:true,connected:true,verified:true})),outbound:(detail.collections?.textMessages||[]).filter((r:any)=>(r.personId==null||String(r.personId)===personId)&&(/^(?:outbound|outgoing)\b/i.test(r.direction||r.type||'')||r.isIncoming===false)).map((r:any)=>({id:'fub:textMessages:'+r.id,body:String(r.body||r.message||'').slice(0,1800),at:time(r.sent||r.created||r.createdAt),brokerId:String(r.userId||r.createdById||''),channel:'sms'})).filter((r:any)=>r.at&&Date.parse(r.at)<=now).sort((a:any,b:any)=>Date.parse(b.at)-Date.parse(a.at)).slice(0,10)};
+ const packet={delivery,allEvidenceKey:fingerprint(JSON.stringify(sources)),version:COMPOSE_VERSION,personId,sources:selected,warnings:[...new Set(warnings)],coverage,omitted,sourceCounts:counts,contactPreferenceReview,timingHold};
  return {...packet,revision:fingerprint(JSON.stringify(packet))};
 }
 export function referenceFor(source:ComposeSource|undefined,name:string){
@@ -82,20 +79,16 @@ export function referenceFor(source:ComposeSource|undefined,name:string){
 }
 export function defaultComposeSelection(packet:ComposePacket,name:string,waiting=false):ComposeSelection{
  const first=packet.sources.find(s=>s.usable),t=first?topic(first.text):'';
- return {templateId:waiting||packet.timingHold?'timing':t==='financing'?'condition':t==='family'?'connection':first?.kind==='customer-message'?'reply':first?.kind==='task'?'follow-through':'detail-check',sourceIds:first?[first.id]:[],reference:referenceFor(first,name),reviewed:false,revision:packet.revision};
+ const templateId=waiting||packet.timingHold?'OUT-060-B':packet.delivery.pendingReplyAt?'OUT-041-B':t==='financing'?'OUT-012-C':first?.kind==='task'?'OUT-050-A':'OUT-058-A';
+ const factSource=packet.delivery.pendingReplyAt?packet.sources.find(s=>s.kind==='customer-message'&&s.at===packet.delivery.pendingReplyAt)||first:first;const suggested=suggestedFields(templateId,factSource,'sms');
+ return {templateId,phase:'opening',hookMode:'noted',sourceIds:first?[first.id]:[],reference:referenceFor(first,name),values:suggested.values,bindings:suggested.bindings,reviewed:false,revision:packet.revision};
 }
-export function composeReceipt(packet:ComposePacket,selection?:ComposeSelection){return {version:packet.version,personId:packet.personId,revision:packet.revision,coverage:packet.coverage,warnings:packet.warnings,omitted:packet.omitted,sourceCounts:packet.sourceCounts,consideredSourceIds:packet.sources.map(s=>s.id),selectedSources:packet.sources.filter(s=>selection?.sourceIds.includes(s.id))};}
-export function composeProposal(input:{leadId:string;name:string;channel:'sms'|'email';packet:ComposePacket;selection:ComposeSelection;waiting:boolean;variant?:number}){
+export function composeReceipt(packet:ComposePacket,selection?:ComposeSelection){return {version:packet.version,personId:packet.personId,revision:packet.revision,coverage:packet.coverage,warnings:packet.warnings,omitted:packet.omitted,sourceCounts:packet.sourceCounts,situation:selection?{approachId:selection.templateId,phase:selection.phase||'opening',hookMode:selection.hookMode||'noted',bindings:selection.bindings}:null,consideredSourceIds:packet.sources.map(s=>s.id),selectedSources:packet.sources.filter(s=>selection?.sourceIds.includes(s.id)||Object.values(selection?.bindings||{}).includes(s.id))};}
+export function composeProposal(input:{leadId:string;name:string;channel:'sms'|'email';packet:ComposePacket;selection:ComposeSelection;waiting:boolean;variant?:number;now?:Date;drafts?:any[];history?:any[]}){
  const {packet,selection}=input;
  if(packet.personId!==input.leadId||selection.revision!==packet.revision)throw Error('Customer evidence changed. Review the details before preparing a message.');
- const template=composeTemplates.find(t=>t.id===selection.templateId),refs=packet.sources.filter(s=>selection.sourceIds.includes(s.id));
- if(!template||!selection.reviewed||!refs.length||refs.length!==new Set(selection.sourceIds).size||refs.some(s=>!s.usable)||!selection.reference.trim()||selection.reference.length>220)throw Error('Choose supporting evidence and review the customer detail before preparing this template.');
- if((input.waiting||packet.timingHold)&&template.id!=='timing')throw Error('The customer’s timing or unresolved condition requires the permission-based check-in template.');
- if(packet.contactPreferenceReview)throw Error('The latest customer message needs a contact-preference review before outreach.');
- const name=clean(input.name.split(/\s+/)[0],60),greeting=['Hi','Hello','Hi there'][Math.abs(input.variant||0)%3],reference=clean(selection.reference,220);
- const clause=reference.charAt(0).toLowerCase()+reference.slice(1).replace(/[.!?]+$/,'');
- const question=[`Is it still accurate that ${clause}?`,`Before I suggest next steps, is it still right that ${clause}?`,`Could you confirm whether ${clause}?`][Math.abs(input.variant||0)%3];
- const value=template.value;
- const body=input.channel==='email'?`${greeting}${name?', '+name:''},\n\n${question}\n\n${value} ${template.ask}\n\nVesta Preferred`:`${greeting}${name?', '+name:''} — ${question} ${value} ${template.ask}`;
- return {body,templateId:template.id,receipt:composeReceipt(packet,selection)};
+ const refs=packet.sources.filter(s=>selection.sourceIds.includes(s.id));
+ if(!selection.reviewed||!refs.length||refs.length!==new Set(selection.sourceIds).size||refs.some(s=>!s.usable)||!selection.reference.trim()||selection.reference.length>220)throw Error('Choose supporting evidence and review the customer detail before preparing this situation.');
+ if(packet.contactPreferenceReview)throw Error('The latest customer evidence needs a contact-preference review before outreach.');
+ return {...libraryComposition(input),receipt:composeReceipt(packet,selection)};
 }
