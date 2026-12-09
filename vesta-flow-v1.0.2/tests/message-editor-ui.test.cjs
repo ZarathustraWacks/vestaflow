@@ -36,3 +36,30 @@ test('actual editor accepts unfinished-scenario text, syncs exact edits/settings
   await act(async()=>{tree=create(React.createElement(AppointmentMessages,{scope:'ui:7',brokerId:7,contacts:[lead],loadContact:async()=>({lead})}));await delay(20)});assert.equal(editor().props.value,'Older recovered wording');
  }finally{if(tree)await act(async()=>tree.unmount());global.fetch=previousFetch;delete global.localStorage;delete global.window;}
 });
+
+test('message search opens Vesta IDs, keeps lookup scoped and preserves queue restrictions',async()=>{
+ const storage=new Map(),loads=[];global.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};global.window={addEventListener(){},removeEventListener(){},setTimeout,clearTimeout};
+ const previousFetch=global.fetch;global.fetch=async()=>Response.json({ok:true,durable:true,items:[],nextBefore:null});
+ const lead=id=>({id,name:id==='146712'?'Synthetic Malek':'Synthetic Buyer '+id,stage:'Lead',source:'Website',phones:['5550100'],leadLane:'buyer'});
+ let tree;
+ try{
+  await act(async()=>{tree=create(React.createElement(AppointmentMessages,{scope:'id-search',brokerId:7,contacts:[lead(42),lead('146712')],loadContact:async id=>{loads.push(id);if(id==='999')throw Error('This contact is assigned to another broker.');return {lead:lead(id)}}}));await delay(20)});
+  const search=()=>tree.root.findByProps({placeholder:'Name, Vesta ID, stage or source'});
+  const priority=()=>tree.root.findAllByType('select')[0];
+  await act(async()=>search().props.onChange({target:{value:' 146712 '}}));
+  const matching=priority().findAllByType('option').filter(x=>x.props.value==='146712');assert.equal(matching.length,1);assert.match(matching[0].children.join(''),/Vesta ID 146712/);
+  await act(async()=>{search().props.onKeyDown({key:'Enter',preventDefault(){}});await delay(20)});
+  assert.equal(priority().props.value,'146712');assert.ok(loads.includes('146712'));
+  // An authorized record outside the active queue can be inspected, not messaged.
+  await act(async()=>search().props.onChange({target:{value:'123456'}}));
+  await act(async()=>{await tree.root.findAllByType('button').find(x=>x.children.includes('Open Vesta ID')).props.onClick();await delay(20)});
+  assert.equal(priority().props.value,'123456');assert.equal(loads.filter(id=>id==='123456').length,1);
+  assert.equal(tree.root.findByProps({'aria-label':'Editable proposed message'}).props.disabled,true);
+  assert.ok(tree.root.findAllByType('p').some(x=>x.children.join('').includes('no longer in the active messaging queue')));
+  await act(async()=>search().props.onChange({target:{value:'999'}}));
+  await act(async()=>{search().props.onKeyDown({key:'Enter',preventDefault(){}});await delay(20)});
+  assert.equal(priority().props.value,'123456');assert.ok(tree.root.findAllByProps({role:'alert'}).some(x=>x.children.join('').includes('another broker')));
+  await act(async()=>search().props.onChange({target:{value:'Synthetic Malek'}}));
+  assert.equal(priority().findAllByType('option').filter(x=>x.props.value==='146712').length,1);
+ }finally{if(tree)await act(async()=>tree.unmount());global.fetch=previousFetch;delete global.localStorage;delete global.window;}
+});
