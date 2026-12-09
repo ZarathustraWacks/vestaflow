@@ -1,5 +1,5 @@
 /** Review-only library. No storage, vendor calls, cadence changes or sending. */
-import data from './catalog.json';
+import * as data from './catalog.json';
 export type ConditionStatus='unknown'|'waiting'|'approaching'|'met'|'changed'|'withdrawn'|'contradicted';
 export type Fact={personId:string;sourceId:string;kind:string;value:string;at:string;verified:boolean;customerSafe:boolean;validUntil?:string};
 export type Signal={code:string;personId:string;sourceIds:string[];observedAt:string;eventAt:string;validUntil:string;status:ConditionStatus;verified:boolean;reviewedApproachIds:string[]};
@@ -40,7 +40,7 @@ export function contextHold(c:Context){
 }
 function signalValid(s:Signal,c:Context){return s.personId===c.personId&&s.verified===true&&Array.isArray(s.sourceIds)&&s.sourceIds.length>0&&s.sourceIds.every(x=>typeof x==='string'&&x.length>0)&&Number.isFinite(time(s.observedAt))&&time(s.observedAt)<=time(c.evidenceCutoff)&&Number.isFinite(time(s.eventAt))&&time(s.eventAt)<=time(c.now)&&time(s.validUntil)>time(c.now)&&['unknown','waiting','approaching','met','changed'].includes(s.status);}
 export type Proposal={status:'broker-review';version:string;personId:string;ownerId:string;sopVersion:string;messageId:string;contentId:string;approachId:string;techniqueId:string;signalCode:string;signalKey:string;body:string;subject:string;evidenceIds:string[];evidenceCutoff:string;evidenceFingerprint:string;reason:string;appointmentPurpose:string;onReply:Record<string,string>;sent:false};
-export function propose(c:Context,options:{phase?:'opening'|'follow-up'|'alternate-angle';techniqueId?:string;approachId?:string;hookChoice?:number}={}):Proposal|{status:'hold';reason:string;missing?:string[]}{
+export function propose(c:Context,options:{phase?:'opening'|'follow-up'|'alternate-angle';techniqueId?:string;approachId?:string;hookChoice?:number;detailHook?:{text:string;sourceIds:string[]}}={}):Proposal|{status:'hold';reason:string;missing?:string[]}{
  const blocked=contextHold(c);if(blocked)return {status:'hold',reason:blocked};
  const phase=options.phase||'opening',history=c.history.filter(h=>h.personId===c.personId);
  const usedContent=new Set(history.map(x=>x.contentId)),usedBodies=new Set(history.map(x=>normalize(x.body)));
@@ -64,13 +64,13 @@ export function propose(c:Context,options:{phase?:'opening'|'follow-up'|'alterna
     // Following up requires an actual earlier send, not a generated or held draft.
     if(phase!=='opening'&&!prior.some(x=>x.approachId===a.id&&x.signalKey===signalKey&&time(x.at)<time(c.now)))continue;
     const absentSlots=m.requiredSlots.filter(k=>k!=='broker_name'&&!validFact(c.facts[k],c,m.slotKinds[k]));if(absentSlots.length){absentSlots.forEach(x=>missing.add(x));continue;}
-    const hook=historyHook(c,options.hookChoice||0),bindings:Record<string,string>={first_name:clean(c.firstName),broker_name:clean(c.brokerName),history_hook:hook.text};
+    const hook=historyHook(c,options.hookChoice||0),bindings:Record<string,string>={first_name:clean(c.firstName),broker_name:clean(c.brokerName),history_hook:hook.text+(options.detailHook?.text||'')};
     for(const k of m.requiredSlots){if(k!=='broker_name')bindings[k]=clean(c.facts[k].value);}
     if(bindings.resource_link){try{const u=new URL(bindings.resource_link);if(u.protocol!=='https:'||u.username||u.password)continue;}catch{continue;}}
     const body=m.template.replace(/\{\{(\w+)\}\}/g,(_,k)=>bindings[k]??'{{'+k+'}}');
     if(/\{\{/.test(body)||usedBodies.has(normalize(body)))continue;
-    const evidenceIds=[...new Set([...s.sourceIds,...t.requiredFacts.map(k=>c.facts[k].sourceId),...m.requiredSlots.filter(k=>k!=='broker_name').map(k=>c.facts[k].sourceId),...hook.sourceIds])];
-    const evidenceFingerprint=JSON.stringify({signal:s,facts:[...new Set([...t.requiredFacts,...m.requiredSlots.filter(k=>k!=='broker_name')])].sort().map(k=>[k,c.facts[k]]),hook});
+    const evidenceIds=[...new Set([...s.sourceIds,...t.requiredFacts.map(k=>c.facts[k].sourceId),...m.requiredSlots.filter(k=>k!=='broker_name').map(k=>c.facts[k].sourceId),...hook.sourceIds,...(options.detailHook?.sourceIds||[])])];
+    const evidenceFingerprint=JSON.stringify({signal:s,facts:[...new Set([...t.requiredFacts,...m.requiredSlots.filter(k=>k!=='broker_name')])].sort().map(k=>[k,c.facts[k]]),hook,...(options.detailHook?{detailHook:options.detailHook}:{})});
     return {status:'broker-review',version:library.version,personId:c.personId,ownerId:c.ownerId,sopVersion:c.sopVersion,messageId:m.id,contentId:m.contentId,approachId:a.id,techniqueId:t.id,signalCode:t.signalCode,signalKey,body,subject:m.subject,evidenceIds,evidenceCutoff:c.evidenceCutoff,evidenceFingerprint,reason:t.title+'; '+s.status+'; approach explicitly reviewed against source rule',appointmentPurpose:a.appointmentPurpose,onReply:a.onReply,sent:false};
    }
   }
