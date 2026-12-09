@@ -46,3 +46,8 @@ test('new broker voicemail beyond the preview limit flags unit approval for revi
  const s=c.defaultComposeSelection(p,'Jordan');assert.equal(s.templateId,'OUT-033-B');assert.equal(s.hookMode,'none');assert.equal(s.values.customer_concern,'');assert.ok(p.warnings.some(w=>/Unit-specific approval/.test(w)));assert.ok(p.sources.find(s=>s.id.includes('voicemail')).text.includes('spot approval'));
  assert.throws(()=>propose(p,s),/bind each value/);
 });
+
+test('the word context and unrelated historical property costs cannot establish a contact preference',()=>{
+ const p=packet([fact('context',"Customer-stated context: Two years ago, the HOA was $900 and going up, so I decided against that property.",'property')]);
+ const s=c.defaultComposeSelection(p,'Jordan',true);assert.equal(s.hookMode,'none');assert.match(s.values.permitted_preference_review,/CRM stage/);assert.equal(s.sourceIds.length,0);
+});
