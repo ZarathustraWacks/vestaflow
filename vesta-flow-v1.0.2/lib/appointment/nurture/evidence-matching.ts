@@ -5,7 +5,7 @@ import {hookPlan} from './detail-hooks';
 export const internalEvidence=(s:ComposeSource)=>/\b(?:eml.only leads|swept to (?:your|the) sphere|make (?:it|this) an automation|pipeline automation|api key|internal note|assigned (?:broker|agent)|routing rule|sync error)\b/i.test(s.text);
 export const automaticEvidence=(s:ComposeSource)=>s.usable&&!s.reviewOnly&&!internalEvidence(s)&&['confirmed-transcript','transcript-finding','customer-message'].includes(s.kind);
 const rules:[RegExp,RegExp][]=[
- [/preapproval/,/\bpre.?approv|mortgage|lender|loan(?!.*spot)/i],
+ [/preapproval/,/\bpre.?approv|loan application|lender.*(?:review|document|application|status)|mortgage.*(?:application|approv)/i],
  [/lender_intro/,/lender|loan officer|mortgage.*(?:intro|connect)|introduc.*(?:lender|mortgage)/i],
  [/savings|down_payment/,/sav(?:e|ed|ing)|down.?payment|deposit/i],
  [/payment|cash_to_close/,/payment|afford|cash.to.close|closing cost|rate|budget/i],
@@ -31,7 +31,7 @@ const rules:[RegExp,RegExp][]=[
  [/post_close_issue/,/clos|repair|warranty|issue|service/i],
  [/property_update/,/update|property|home|condo|unit/i],
  [/new_housing_need|historical_customer_goal/,/home|hous|property|buy|purchas|sell|rent|mov|condo|unit|building|search|budget|financ|approv/i],
- [/preference_review/,/check.?in|contact|text|email|call|message|frequency|pause|later|wait|ready/i]
+ [/preference_review/,/\b(?:check.?in|contact(?:ing)?|text(?:ing|s)?|email(?:ing|s)?|call(?:ing|s)?|messag(?:e|es|ing)|frequency|pause|later|wait(?:ing)?|ready)\b/i]
 ];
 export const policyField=(field:string)=>['permitted_relationship_context','permitted_preference_review'].includes(field);
 export const manualField=(field:string)=>/(?:_id$|_at$|_date$|_dates$|window|season|verified|price|property_address|resource_link|specialist_name|appointment|sale_milestone|returned_market|authorized_participants|routed_question)/.test(field);
