@@ -19,7 +19,7 @@ export function resumeEditor(w:Workspace,lead:any){
  if(!stored||stored.baseKey!==evidenceKey(baseline))return {context:baseline,holdReason:stored?.holdReason||'',choicesChanged:Boolean(stored)};
  const c=stored.context,raw=lead?.raw||{};const channel:Context['channel']=c.channel==='email'?'email':'sms';
  const dnc=Boolean(raw.doNotContact||lead?.doNotContact||(channel==='sms'?raw.doNotText:raw.doNotEmail));
- return {context:{...baseline,pathId:c.pathId,outcomeId:c.outcomeId,condition:c.condition,conditionCleared:c.conditionCleared,managerReason:c.managerReason,topicPathId:c.topicPathId,nurtureSelection:c.nurtureSelection,channel,dnc,sourceDnc:dnc,consent:false,identityVerified:false},holdReason:stored.holdReason,choicesChanged:false};
+ return {context:{...baseline,pathId:c.pathId,outcomeId:c.outcomeId,condition:c.condition,conditionCleared:c.conditionCleared,managerReason:c.managerReason,topicPathId:c.topicPathId,nurtureSelection:c.nurtureSelection,composeSelection:c.composeSelection,channel,dnc,sourceDnc:dnc,consent:false,identityVerified:false},holdReason:stored.holdReason,choicesChanged:false};
 }
 export function saveWorkingText(w:Workspace,id:string,body:string,now=new Date()):Workspace{
  restore(w);const d=w.drafts.find(x=>x.id===id);
@@ -42,5 +42,5 @@ export function rebaseWorkingText(w:Workspace,c:Context,id:string,probeId:string
  const prior=w.drafts.filter(d=>d.leadId===c.leadId).at(-1);
  if(!prior||prior.id!==id||!['draft','approved'].includes(prior.status))throw Error('Choose an editable draft for this contact.');
  const checked=prepare(w,c,probeId),fresh=checked.drafts.at(-1)!;
- return {...w,drafts:w.drafts.map(d=>d.id===id?{...d,contextKey:contextKey(c),snapshotId:c.snapshotId,pathId:c.pathId,outcomeId:c.outcomeId,nurture:fresh.nurture,status:'draft',approvedKey:null,revision:d.revision+1}:d)};
+ return {...w,drafts:w.drafts.map(d=>d.id===id?{...d,contextKey:contextKey(c),snapshotId:c.snapshotId,pathId:c.pathId,outcomeId:c.outcomeId,nurture:fresh.nurture,composition:fresh.composition,status:'draft',approvedKey:null,revision:d.revision+1}:d)};
 }

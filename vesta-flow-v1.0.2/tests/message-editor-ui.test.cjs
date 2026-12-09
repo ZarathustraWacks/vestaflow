@@ -63,3 +63,42 @@ test('message search opens Vesta IDs, keeps lookup scoped and preserves queue re
   assert.equal(priority().findAllByType('option').filter(x=>x.props.value==='146712').length,1);
  }finally{if(tree)await act(async()=>tree.unmount());global.fetch=previousFetch;delete global.localStorage;delete global.window;}
 });
+
+test('composer reviews transcript details, drafts grounded wording and preserves edits when evidence changes',async()=>{
+ const ce=require('../lib/appointment/composition.ts'),storage=new Map();global.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};global.window={addEventListener(){},removeEventListener(){},setTimeout,clearTimeout};
+ const previousFetch=global.fetch;global.fetch=async(input,init)=>init?.method==='POST'?Response.json({ok:true,durable:true,id:JSON.parse(init.body).id}):Response.json({ok:true,durable:true,items:[],nextBefore:null});
+ const base={id:'146742',name:'Keisha Example',stage:'Lead',source:'Website',leadLane:'buyer',phones:['5550100']};let revision=1;
+ const current=()=>{const at=new Date(Date.now()-60000).toISOString(),detail={lead:base,collections:{},availability:{}};return {...base,compositionEvidence:ce.composePacket(detail,{ok:true,personId:'146742',facts:[{id:'fha',kind:'condition',topic:'financing',text:'Keisha needs FHA spot approval for the intended unit.',status:'confirmed',revision,evidence:[{callId:'c1',digest:'d1',segment:4,quote:'FHA approval is needed for the unit.'}]}],coverage:{}},null)}};
+ let tree;
+ try{
+  await act(async()=>{tree=create(React.createElement(AppointmentMessages,{scope:'compose-evidence',brokerId:7,contacts:[base],loadContact:async()=>({lead:current()})}));await delay(20)});
+  const editor=()=>tree.root.findByProps({'aria-label':'Editable proposed message'}),review=()=>tree.root.findByProps({'aria-label':'Reviewed message evidence'});
+  assert.equal(review().props.checked,false);assert.equal(editor().props.value,'');
+  await act(async()=>review().props.onChange({target:{checked:true}}));
+  assert.match(editor().props.value,/you need FHA spot approval/);
+  await act(async()=>editor().props.onChange({target:{value:'My saved human wording about your FHA requirement.'}}));
+  revision=2;await act(async()=>{tree.root.findAllByType('button').find(b=>b.children.includes('Refresh message evidence')).props.onClick();await delay(20)});
+  assert.equal(editor().props.value,'My saved human wording about your FHA requirement.');assert.equal(review().props.checked,false);
+  assert.equal(tree.root.findAllByType('button').find(b=>b.children.includes('1. Copy message')).props.disabled,true);
+ }finally{if(tree)await act(async()=>tree.unmount());global.fetch=previousFetch;delete global.localStorage;delete global.window;}
+});
+
+test('copy rechecks current transcript evidence and retains wording if the source changed',async()=>{
+ const ce=require('../lib/appointment/composition.ts'),storage=new Map();global.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};global.window={addEventListener(){},removeEventListener(){},setTimeout,clearTimeout};
+ const previousFetch=global.fetch,previousClipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');let copies=0;
+ Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{copies++}}});
+ global.fetch=async(input,init)=>init?.method==='POST'?Response.json({ok:true,durable:true,id:JSON.parse(init.body).id}):Response.json({ok:true,durable:true,items:[],nextBefore:null});
+ const base={id:'146742',name:'Keisha Example',stage:'Lead',source:'Website',leadLane:'buyer',phones:['5550100']};let revision=1;
+ const current=()=>({...base,compositionEvidence:ce.composePacket({lead:base,collections:{},availability:{}},{ok:true,personId:'146742',facts:[{id:'fha',text:'Keisha needs FHA spot approval for the unit.',status:'confirmed',revision,evidence:[{callId:'c1',digest:'d1',segment:4,quote:'FHA approval is needed.'}]}],coverage:{}},null)});
+ let tree;
+ try{
+  await act(async()=>{tree=create(React.createElement(AppointmentMessages,{scope:'compose-copy',brokerId:7,contacts:[base],loadContact:async()=>({lead:current()})}));await delay(20)});
+  await act(async()=>tree.root.findByProps({'aria-label':'Reviewed message evidence'}).props.onChange({target:{checked:true}}));
+  const before=tree.root.findByProps({'aria-label':'Editable proposed message'}).props.value;assert.match(before,/FHA/);
+  const consent=tree.root.findAllByType('input').find(x=>x.parent?.type==='label'&&x.parent.children.some(c=>typeof c==='string'&&c.includes('I checked the message')));
+  await act(async()=>consent.props.onChange({target:{checked:true}}));revision=2;
+  await act(async()=>{await tree.root.findAllByType('button').find(b=>b.children.includes('1. Copy message')).props.onClick()});
+  assert.equal(copies,0);assert.equal(tree.root.findByProps({'aria-label':'Editable proposed message'}).props.value,before);
+  assert.ok(tree.root.findAllByProps({role:'alert'}).some(x=>x.children.join('').includes('evidence or ownership changed')));
+ }finally{if(tree)await act(async()=>tree.unmount());if(previousClipboard)Object.defineProperty(navigator,'clipboard',previousClipboard);else delete navigator.clipboard;global.fetch=previousFetch;delete global.localStorage;delete global.window;}
+});

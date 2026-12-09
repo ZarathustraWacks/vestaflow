@@ -1,11 +1,12 @@
+import {composeProposal,defaultComposeSelection,type ComposePacket,type ComposeSelection} from './composition';
 import {applyMessageRule,type MessageRuleSet} from './message-rules';
 import {contactHistoryState} from '../policy/contact-history';
 import {paths,outcomes} from './catalog';
 import {MESSAGE_POLICY_VERSION,messageLanguage,recordedTopic,coachingSources} from './playbook';
 import {connectedProposal,type NurturePacket,type Selection} from './nurture/connection';
 import type {Proposal} from './nurture/engine';
-export type Context={messageRuleSet?:MessageRuleSet;leadId:string;name:string;stage:string;source:string;lane:string;consent:boolean;dnc:boolean;sourceDnc:boolean;pathId:string;outcomeId:string;condition:string;conditionCleared:boolean;managerReason:string;identityVerified:boolean;channel:'sms'|'email';snapshotId:string;cadencePlanningRequired?:boolean;messagePolicyVersion?:string;topicPathId?:string;nurture?:NurturePacket;nurtureSelection?:Selection};
-export type Draft={improvement?:{baseBody:string;version:string;appliedRuleIds:string[]};id:string;leadId:string;snapshotId:string;body:string;revision:number;contextKey:string;approvedKey:string|null;pathId:string;outcomeId:string;at:string;mode:'review-only';status:'draft'|'approved'|'held'|'simulated-delivery'|'simulated-failure';restoredFrom?:string;nurture?:Proposal};
+export type Context={composition?:ComposePacket;composeSelection?:ComposeSelection;messageRuleSet?:MessageRuleSet;leadId:string;name:string;stage:string;source:string;lane:string;consent:boolean;dnc:boolean;sourceDnc:boolean;pathId:string;outcomeId:string;condition:string;conditionCleared:boolean;managerReason:string;identityVerified:boolean;channel:'sms'|'email';snapshotId:string;cadencePlanningRequired?:boolean;messagePolicyVersion?:string;topicPathId?:string;nurture?:NurturePacket;nurtureSelection?:Selection};
+export type Draft={composition?:ReturnType<typeof composeProposal>;improvement?:{baseBody:string;version:string;appliedRuleIds:string[]};id:string;leadId:string;snapshotId:string;body:string;revision:number;contextKey:string;approvedKey:string|null;pathId:string;outcomeId:string;at:string;mode:'review-only';status:'draft'|'approved'|'held'|'simulated-delivery'|'simulated-failure';restoredFrom?:string;nurture?:Proposal};
 export type History={id:string;leadId:string;body:string;at:string;decisionId:string;kind:'proposed'|'edited'|'simulated-delivery'|'simulated-failure'};
 export type Result={id:string;decisionId:string;kind:'customer_response'|'appointment_set';at:string;appointmentId?:string;verification:'simulated'};
 export type TrainingCandidate={id:string;decisionId:string;leadId:string;revision:number;snapshotId:string;draftContextKey:string;originalBody:string|null;editedBody:string;reason:string;context:Context;at:string;reviewStatus:'pending';trainingEligible:false;sent:false};
@@ -18,7 +19,8 @@ export const contextFor=(lead:any):Context=>{
  const appointment=/^appointment (set|met)$/i.test(stage),requestAt=Math.max(0,...[lead?.handRaiseAt,lead?.customerResponseAt].map(value=>Date.parse(value||'')).filter(Number.isFinite)),outreachAt=Date.parse(lead?.brokerOutreachAt||''),freshRequest=Number.isFinite(requestAt)&&requestAt<=Date.now()&&Date.now()-requestAt<=7*86400000&&(!Number.isFinite(outreachAt)||requestAt>outreachAt),planMissing=lead?.cadenceStatus==='unknown'&&/^nurture$/i.test(stage)&&!freshRequest;
  const outcomeId=appointment?'appointment-set':condition||future?'not-ready':recorded.kind==='review'?'wrong':recorded.kind==='connected'||contactHistoryState(lead)==='prior-conversation'?'reply':'no-response';
  const topicPathId=recordedTopic(recorded),pathId=lead?.contextConflict?'hygiene':appointment?'appointment':condition?'conditional':future?'timing':/^closed$/i.test(stage)?'relationship':topicPathId||(/^nurture$/i.test(stage)?'timing':lead?.leadLane==='seller'?'seller':'new');
- return {...(lead?.nurturePreparation?{nurture:lead.nurturePreparation}:{}),...(lead?.messageRuleSet?{messageRuleSet:lead.messageRuleSet}:{}),messagePolicyVersion:MESSAGE_POLICY_VERSION,...(topicPathId?{topicPathId}:{}),...(planMissing?{cadencePlanningRequired:true}:{}),leadId:String(lead?.id||''),name:lead?.name||'',stage:lead?.stage||'',source:lead?.source||'',lane:lead?.leadLane||'buyer',consent:false,dnc:Boolean(raw.doNotContact||lead?.doNotContact||(channel==='sms'?raw.doNotText:raw.doNotEmail)),sourceDnc:Boolean(raw.doNotContact||lead?.doNotContact||(channel==='sms'?raw.doNotText:raw.doNotEmail)),pathId,outcomeId,condition,conditionCleared:false,managerReason:'',identityVerified:false,channel,snapshotId:String(lead?.decisionSnapshotId||'unverified')};
+ const composition:ComposePacket|undefined=lead?.compositionEvidence;const composeSelection=composition?.sources.some(s=>s.usable)?defaultComposeSelection(composition,lead.name||'',!!condition||future):undefined;
+ return {...(composition?{composition,composeSelection}:{}),...(lead?.nurturePreparation?{nurture:lead.nurturePreparation}:{}),...(lead?.messageRuleSet?{messageRuleSet:lead.messageRuleSet}:{}),messagePolicyVersion:MESSAGE_POLICY_VERSION,...(topicPathId?{topicPathId}:{}),...(planMissing?{cadencePlanningRequired:true}:{}),leadId:String(lead?.id||''),name:lead?.name||'',stage:lead?.stage||'',source:lead?.source||'',lane:lead?.leadLane||'buyer',consent:false,dnc:Boolean(raw.doNotContact||lead?.doNotContact||(channel==='sms'?raw.doNotText:raw.doNotEmail)),sourceDnc:Boolean(raw.doNotContact||lead?.doNotContact||(channel==='sms'?raw.doNotText:raw.doNotEmail)),pathId,outcomeId,condition,conditionCleared:false,managerReason:'',identityVerified:false,channel,snapshotId:String(lead?.decisionSnapshotId||'unverified')};
 };
 export const normalize=(text:string)=>text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 export const contextKey=(c:Context)=>JSON.stringify(c);
@@ -35,6 +37,7 @@ export function restore(value:unknown):Workspace{
 }
 export function gate(c:Context){
  if(!c.leadId)return 'Select a contact first.';
+ if(c.composition?.contactPreferenceReview)return 'Review the latest customer contact preference before outreach.';
  if(c.dnc||c.sourceDnc||c.outcomeId==='stop')return 'Do not contact: outreach is stopped.';
  if(/^(recruiting|trash|deleted|archived|cold leads)$/i.test(c.stage.trim()))return 'This stage is excluded from customer appointment outreach.';
  if(/zenlist/i.test(c.source))return 'Reconcile the Zenlist-source duplicate to its original FUB record first.';
@@ -50,7 +53,7 @@ export function step(c:Context){
  const path=paths.find(p=>p.id===c.pathId),outcome=outcomes.find(o=>o.id===c.outcomeId);
  if(c.dnc||c.sourceDnc||c.outcomeId==='stop')return 'Stop outreach';
  if(gate(c))return 'Review required';
- if(c.outcomeId==='not-ready'||(c.condition&&!c.conditionCleared)||path?.wait&&c.outcomeId==='no-response')return 'Permission / wait';
+ if(c.composition?.timingHold||c.outcomeId==='not-ready'||(c.condition&&!c.conditionCleared)||path?.wait&&c.outcomeId==='no-response')return 'Permission / wait';
  return outcome?.next==='availability'?'Preferred appointment window':outcome?.next==='qualify'?'Clarify the need':'Offer a consultation';
 }
 export function messagePlan(c:Context){
@@ -72,7 +75,7 @@ export const preparationGate=(c:Context)=>gate({...c,identityVerified:true,conse
 export const prepare=(w:Workspace,c:Context,id:string,now=new Date())=>applyPrepared(buildDraft(w,c,id,now,true),c);
 export const assemble=(w:Workspace,c:Context,id:string,now=new Date())=>applyPrepared(buildDraft(w,c,id,now,false),c);
 function applyPrepared(w:Workspace,c:Context):Workspace{
- const draft=w.drafts.at(-1)!;const result=applyMessageRule(draft.body,c,draft.nurture?.techniqueId||'');
+ const draft=w.drafts.at(-1)!;if(draft.composition)return w;const result=applyMessageRule(draft.body,c,draft.nurture?.techniqueId||'');
  if(result.body!==draft.body&&w.history.some(h=>h.decisionId!==draft.id&&normalize(h.body)===normalize(result.body)))throw Error('This revised wording is already in saved history. Review a distinct message.');
  return {...w,drafts:w.drafts.map(d=>d.id===draft.id?{...d,...result}:d),history:w.history.map(h=>h.decisionId===draft.id?{...h,body:result.body}:h)};
 }
@@ -80,6 +83,13 @@ function buildDraft(w:Workspace,c:Context,id:string,now:Date,preparation:boolean
  restore(w);uniqueId(id,w);const blocked=preparation?preparationGate(c):gate(c);if(blocked)throw new Error(blocked);
  if(w.history.length>=20000||w.drafts.length>=20000)throw new Error('Review history is full; export and reconcile it before generating more drafts.');
  const waiting=step({...c,identityVerified:true,consent:true})==='Permission / wait';
+ if(c.composition&&c.composeSelection){
+  const used=new Set(w.history.filter(h=>h.leadId===c.leadId).map(h=>normalize(h.body)));let proposal:ReturnType<typeof composeProposal>|undefined;
+  for(let variant=0;variant<3;variant++){const candidate=composeProposal({leadId:c.leadId,name:c.name,channel:c.channel,packet:c.composition,selection:c.composeSelection,waiting,variant});if(!used.has(normalize(candidate.body))){proposal=candidate;break}}
+  if(!proposal)throw Error('This evidence-based wording is already in saved history. Review another useful angle before drafting again.');
+  const draft:Draft={id,leadId:c.leadId,snapshotId:c.snapshotId,body:proposal.body,revision:1,contextKey:contextKey(c),approvedKey:null,pathId:c.pathId,outcomeId:c.outcomeId,at:now.toISOString(),mode:'review-only',status:'draft',composition:proposal};
+  return {...w,drafts:[...w.drafts,draft],history:[...w.history,{id:'proposed:'+id,leadId:c.leadId,body:proposal.body,at:draft.at,decisionId:id,kind:'proposed'}]};
+ }
  if(c.nurture&&(!['ready','request'].includes(c.outcomeId)||c.nurtureSelection||waiting)){
   const proposal=connectedProposal({leadId:c.leadId,name:c.name,channel:c.channel,packet:c.nurture,selection:c.nurtureSelection,waiting,drafts:w.drafts,history:w.history,now});
   if(proposal.status==='hold')throw new Error('Review the nurture scenario: '+proposal.reason+(proposal.missing?.length?' ('+proposal.missing.join(', ')+')':''));
@@ -121,6 +131,7 @@ export const approve=(w:Workspace,c:Context,id:string)=>review(w,c,id,false);
 function review(w:Workspace,c:Context,id:string,preparation:boolean):Workspace{
  restore(w);const blocked=preparation?preparationGate(c):gate(c);if(blocked)throw new Error(blocked);const d=w.drafts.find(x=>x.id===id);
  if(!d||d.contextKey!==contextKey(c)||d.leadId!==c.leadId||w.drafts.filter(x=>x.leadId===c.leadId).at(-1)?.id!==id||!['draft','approved'].includes(d.status))throw new Error('Contact context or draft changed; generate and review a fresh draft.');
+ if(d.composition&&c.composition&&c.composeSelection)composeProposal({leadId:c.leadId,name:c.name,channel:c.channel,packet:c.composition,selection:c.composeSelection,waiting:step({...c,identityVerified:true,consent:true})==='Permission / wait'});
  if(d.nurture&&c.nurture){
   const check=connectedProposal({leadId:c.leadId,name:c.name,channel:c.channel,packet:c.nurture,selection:c.nurtureSelection,waiting:step({...c,identityVerified:true,consent:true})==='Permission / wait',drafts:w.drafts.filter(x=>x.id!==id),history:w.history.filter(x=>x.decisionId!==id)});
   if(check.status!=='broker-review'||check.contentId!==d.nurture.contentId)throw new Error('Review the nurture evidence again before copying: '+(check.status==='hold'?check.reason:'selected wording changed'));
