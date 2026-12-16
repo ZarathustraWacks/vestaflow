@@ -16,7 +16,7 @@ export default function GenerateMessage({personId,channel,pathId='',outcomeId=''
    let id=request.current?.id;
    if(!resume){id=crypto.randomUUID();request.current={id};keep(id);setResult(null);
     const response=await fetch('/api/message-agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,requestedAt:new Date().toISOString(),personId,channel,pathId,outcomeId,instructions,previousDraft}),signal:AbortSignal.timeout(60000)});const data=await response.json();
-    if(!response.ok){if(response.status<500){clear();request.current=null}throw Error(data.error||data.detail||'Generation could not start.')}
+    if(!response.ok){if(response.status<500||data.retryableRequest===false){clear();request.current=null}throw Error(data.error||data.detail||'Generation could not start.')}
    }
    if(!id)throw Error('No request to resume.');
    for(let i=0;i<35;i++){
