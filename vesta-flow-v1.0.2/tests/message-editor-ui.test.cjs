@@ -75,6 +75,8 @@ test('composer reviews transcript details, drafts grounded wording and preserves
   const editor=()=>tree.root.findByProps({'aria-label':'Editable proposed message'}),review=()=>tree.root.findByProps({'aria-label':'Reviewed message evidence'});
   assert.equal(review().props.checked,false);assert.equal(editor().props.value,'');
   await act(async()=>review().props.onChange({target:{checked:true}}));
+  assert.equal(editor().props.value,''); // Evidence review alone no longer creates a draft.
+  await act(async()=>tree.root.findAllByType('button').find(b=>b.children.includes('Use library wording')).props.onClick());
   assert.match(editor().props.value,/you need FHA spot approval/);
   await act(async()=>editor().props.onChange({target:{value:'My saved human wording about your FHA requirement.'}}));
   revision=2;await act(async()=>{tree.root.findAllByType('button').find(b=>b.children.includes('Refresh message evidence')).props.onClick();await delay(20)});
@@ -94,6 +96,7 @@ test('copy rechecks current transcript evidence and retains wording if the sourc
  try{
   await act(async()=>{tree=create(React.createElement(AppointmentMessages,{scope:'compose-copy',brokerId:7,contacts:[base],loadContact:async()=>({lead:current()})}));await delay(20)});
   await act(async()=>tree.root.findByProps({'aria-label':'Reviewed message evidence'}).props.onChange({target:{checked:true}}));
+  await act(async()=>tree.root.findAllByType('button').find(b=>b.children.includes('Use library wording')).props.onClick());
   const before=tree.root.findByProps({'aria-label':'Editable proposed message'}).props.value;assert.match(before,/FHA/);
   const consent=tree.root.findAllByType('input').find(x=>x.parent?.type==='label'&&x.parent.children.some(c=>typeof c==='string'&&c.includes('I checked the message')));
   await act(async()=>consent.props.onChange({target:{checked:true}}));revision=2;

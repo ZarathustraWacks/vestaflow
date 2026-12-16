@@ -1,4 +1,4 @@
-import {restore,prepare,contextFor,contextKey,type Context,type Workspace,type Draft} from './engine';
+import {restore,prepare,preparationGate,contextFor,contextKey,type Context,type Workspace,type Draft} from './engine';
 // A human can compose while a scenario is unfinished. This draft cannot be
 // copied until it is explicitly rebased onto a successfully prepared context.
 export function workingDraft(w:Workspace,c:Context,id:string,body:string,now=new Date(),restoredFrom?:string):Workspace{
@@ -43,4 +43,12 @@ export function rebaseWorkingText(w:Workspace,c:Context,id:string,probeId:string
  if(!prior||prior.id!==id||!['draft','approved'].includes(prior.status))throw Error('Choose an editable draft for this contact.');
  const checked=prepare(w,c,probeId),fresh=checked.drafts.at(-1)!;
  return {...w,drafts:w.drafts.map(d=>d.id===id?{...d,contextKey:contextKey(c),snapshotId:c.snapshotId,pathId:c.pathId,outcomeId:c.outcomeId,nurture:fresh.nurture,composition:fresh.composition,status:'draft',approvedKey:null,revision:d.revision+1}:d)};
+}
+
+/** Adopt only an explicitly reviewed generated result; keep the original for edit comparisons. */
+export function agentDraft(w:Workspace,c:Context,id:string,result:any,requestId:string):Workspace{
+ restore(w);const blocked=preparationGate(c);if(blocked)throw Error(blocked);
+ if(result.status!=='draft'||result.sent!==false||result.requiresReview!==true||typeof result.message!=='string'||!result.message.trim()||result.message.length>1800||w.drafts.some(d=>d.id===id)||w.drafts.length>=20000||w.history.length>=20000)throw Error('Invalid generated draft.');
+ const at=new Date().toISOString(),draft:Draft={id,leadId:c.leadId,snapshotId:c.snapshotId,body:result.message,revision:1,contextKey:contextKey(c),approvedKey:null,pathId:c.pathId,outcomeId:c.outcomeId,at,mode:'review-only',status:'draft',agent:{requestId,version:result.version,generatedAt:result.generatedAt,evidenceAsOf:result.evidenceAsOf,evidence:result.evidence,warnings:result.warnings,strategy:result.strategy,subject:result.subject}};
+ return {...w,drafts:[...w.drafts,draft],history:[...w.history,{id:'proposed:'+id,leadId:c.leadId,body:result.message,at,decisionId:id,kind:'proposed'}]};
 }

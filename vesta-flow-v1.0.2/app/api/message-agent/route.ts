@@ -1,0 +1,26 @@
+import {NextRequest} from 'next/server';
+import {getFubSession,isFubManager,sessionUserId} from '@/lib/fub/session';
+import {fubRequest} from '@/lib/fub/client';
+import {GET as contact} from '@/app/api/leads/[id]/route';
+import {contextFor,messagePlan,preparationGate} from '@/lib/appointment/engine';
+import {messagingEligible} from '@/lib/appointment/priority';
+import {json,input,messageService} from '@/lib/message-agent/proxy';
+export const dynamic='force-dynamic';export const maxDuration=60;
+function actor(r:NextRequest){const s=getFubSession(r),id=sessionUserId(s);return s&&id?{actor:'fub:'+id,manager:isFubManager(s)}:null}
+export async function POST(request:NextRequest){
+ const user=actor(request);if(!user)return json({error:'FUB authorization required.'},401);
+ if(request.headers.get('origin')!==request.nextUrl.origin)return json({error:'Generate from Flow.'},403);
+ let b;try{b=await input(request)}catch{return json({error:'Invalid generation request.'},400)}
+ try{const response=await contact(request,{params:Promise.resolve({id:b.personId})});if(!response.ok)return response;const detail=await response.json();if(detail.mode==='demo')return json({error:'Generation requires live contact evidence.'},409);
+ const c=contextFor(detail.lead),raw=detail.lead.raw||{};c.channel=b.channel;c.dnc=Boolean(raw.doNotContact||detail.lead.doNotContact||(b.channel==='sms'?raw.doNotText:raw.doNotEmail));
+ const blocked=preparationGate(c);if(blocked||!messagingEligible(detail.lead))return json({error:blocked||'This contact is not eligible for messaging.'},409);
+ if(['notes','calls','textMessages','appointments'].some(k=>detail.availability?.[k]?.ok!==true))return json({error:'Current contact history is incomplete. Retry when it is available.'},409);
+ return messageService('',{...b,...user,policy:{blocked:false,plan:messagePlan(c),condition:c.condition,conditionCleared:false,contactContext:detail.lead.contactContext,selectedApproach:{pathId:b.pathId,outcomeId:b.outcomeId},compositionWarnings:c.composition?.warnings,timingHold:c.composition?.timingHold}});
+ }catch{return json({error:'Current contact evidence could not be verified.'},503)}
+}
+export async function GET(request:NextRequest){const user=actor(request);if(!user)return json({error:'FUB authorization required.'},401);const id=request.nextUrl.searchParams.get('id')||'',personId=request.nextUrl.searchParams.get('personId')||'';if(!/^[a-f0-9-]{36}$/.test(id)||!(/^[1-9]\d{0,19}$/).test(personId))return json({error:'Invalid request.'},400);
+ try{const p=(await fubRequest<any>('/people/'+personId)).data;if(String(p.id)!==personId||!user.manager&&Number(p.assignedUserId)!==Number(user.actor.slice(4)))return json({error:'Current ownership changed.'},403);
+ const result=await messageService('/'+id+'?actor='+encodeURIComponent(user.actor));const data=await result.json();if(data.personId&&data.personId!==personId)return json({error:'Request does not belong to this contact.'},403);
+ if(p.doNotContact||(data.channel==='sms'?p.doNotText:p.doNotEmail))return json({error:'Contact permission changed. Review in FUB.'},409);return json(data,result.status);
+ }catch{return json({error:'Current contact access could not be verified.'},503)}
+}

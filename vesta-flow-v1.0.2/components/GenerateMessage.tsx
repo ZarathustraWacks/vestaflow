@@ -1,0 +1,51 @@
+'use client';
+import React,{useEffect,useRef,useState} from 'react';
+type Result={status:'draft'|'hold';message:string;subject:string;strategy:string;evidence:{id:string;quote:string;speaker:string;at:string}[];warnings:string[];evidenceAsOf:string;generatedAt:string;requiresReview:true;sent:false;version:string};
+type Props={personId:string;channel:'sms'|'email';pathId?:string;outcomeId?:string;previousDraft?:string;disabled?:boolean;onUse?:(result:Result,edited:string,requestId:string)=>Promise<void>|void};
+export default function GenerateMessage({personId,channel,pathId='',outcomeId='',previousDraft='',disabled=false,onUse}:Props){
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[instructions,setInstructions]=useState(''),[result,setResult]=useState<Result|null>(null),[edited,setEdited]=useState(''),[pending,setPending]=useState(''),[reviewed,setReviewed]=useState(false),[notice,setNotice]=useState('');
+ const request=useRef<any>(null),active=useRef(true),running=useRef(false),scope=personId+':'+channel,scopeRef=useRef(scope);scopeRef.current=scope;
+ const storage='vesta:message-agent:'+scope;
+ useEffect(()=>{active.current=true;try{const saved=sessionStorage.getItem(storage);if(saved){const parsed=JSON.parse(saved);if(parsed.id&&Date.now()-parsed.at<600000){request.current={id:parsed.id};setPending(parsed.id)}}}catch{}return()=>{active.current=false}},[storage]);
+ const keep=(id:string)=>{setPending(id);try{sessionStorage.setItem(storage,JSON.stringify({id,at:Date.now()}))}catch{}};
+ const clear=()=>{setPending('');try{sessionStorage.removeItem(storage)}catch{}};
+ const run=async(resume=false)=>{
+  if(running.current||disabled)return;running.current=true;setBusy(true);setError('');setNotice('');setReviewed(false);const startedScope=scope;
+  const valid=()=>active.current&&scopeRef.current===startedScope;
+  try{
+   let id=request.current?.id;
+   if(!resume){id=crypto.randomUUID();request.current={id};keep(id);setResult(null);
+    const response=await fetch('/api/message-agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,requestedAt:new Date().toISOString(),personId,channel,pathId,outcomeId,instructions,previousDraft}),signal:AbortSignal.timeout(60000)});const data=await response.json();
+    if(!response.ok){if(response.status<500){clear();request.current=null}throw Error(data.error||data.detail||'Generation could not start.')}
+   }
+   if(!id)throw Error('No request to resume.');
+   for(let i=0;i<35;i++){
+    if(!valid())return;
+    const response=await fetch('/api/message-agent?'+new URLSearchParams({id,personId}),{cache:'no-store',signal:AbortSignal.timeout(60000)});const data=await response.json();
+    if(!response.ok)throw Error(data.error||data.detail||'Status could not be checked. Resume this same request.');
+    if(data.id!==id||data.personId!==personId||data.sent!==false)throw Error('Generation receipt did not match this contact.');
+    if(data.status==='error'){clear();request.current=null;throw Error(data.error||'Generation stopped. No message was sent.')}
+    if(data.status==='complete'){
+     if(!valid())return;const r=data.result;if(!r||r.requiresReview!==true||r.sent!==false||!['draft','hold'].includes(r.status))throw Error('Draft needs verification.');
+     setResult(r);setEdited(r.message);clear();setNotice('Draft ready for your review. Nothing has been sent.');return;
+    }
+    await new Promise(resolve=>setTimeout(resolve,2000));
+   }
+   throw Error('Still preparing. Resume this request without paying for another generation.');
+  }catch(e){if(valid())setError(e instanceof Error?e.message:'Generation is unavailable.')}finally{running.current=false;if(valid())setBusy(false)}
+ };
+ const use=async()=>{if(!result||!reviewed||busy||disabled)return;setBusy(true);setError('');try{if(onUse)await onUse(result,edited,request.current.id);else{const r=await fetch('/api/message-agent?'+new URLSearchParams({id:request.current.id,personId}),{cache:'no-store'});if(!r.ok)throw Error('Contact access changed. Refresh before copying.');await navigator.clipboard.writeText(edited)}setNotice(onUse?'Added to your editable message. Review it before copying.':'Copied. Send only after checking the current contact in FUB.')}catch(e){setError(e instanceof Error?e.message:'Draft could not be used.')}finally{setBusy(false)}};
+ return <section aria-label="On-demand message generator" style={{border:'1px solid #ccd5df',borderRadius:10,padding:14,margin:'12px 0'}}>
+  <p><b>Generate from current evidence</b><br/><small>Runs only when you ask. Uses available conversation evidence and your selected approach.</small></p>
+  <label>Adjust the approach (optional)<textarea aria-label="Message generation instructions" value={instructions} maxLength={1000} rows={2} disabled={busy} onChange={e=>setInstructions(e.target.value)} placeholder="For example: warmer, shorter, focus on their latest question"/></label>
+  <button disabled={busy||disabled||Boolean(pending)} onClick={()=>void run(false)}>{busy?'Generating message…':result?'Generate another message':'Generate message'}</button>
+  {pending&&!busy&&<button disabled={disabled} onClick={()=>void run(true)}>Resume generation</button>}
+  {pending&&!busy&&<small> This request is retained briefly so retries do not start another paid run.</small>}
+  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {result&&<div><p>{result.strategy}</p>{result.warnings?.length>0&&<ul>{result.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul>}
+   {result.status==='draft'?<><label>Generated message · editable<textarea aria-label="Generated message" rows={5} maxLength={channel==='sms'?600:1800} value={edited} disabled={busy} onChange={e=>{setEdited(e.target.value);setReviewed(false)}}/></label>{result.subject&&channel==='email'&&<p>Suggested subject: {result.subject}</p>}
+   <label><input type="checkbox" checked={reviewed} disabled={busy} onChange={e=>setReviewed(e.target.checked)}/> I reviewed the evidence, wording, recipient and channel permission.</label><button disabled={!reviewed||!edited.trim()||busy||disabled} onClick={()=>void use()}>{onUse?'Use this draft':'Copy reviewed message'}</button></>:<p><b>Review needed before drafting.</b></p>}
+   <details><summary>Evidence used · {new Date(result.evidenceAsOf).toLocaleString()}</summary>{result.evidence.map((e,i)=><blockquote key={i}>{e.quote}<small> — {e.speaker} · {e.at||'time unknown'} · {e.id}</small></blockquote>)}<p>Evidence may be incomplete. A draft is not proof of delivery or a completed action.</p></details>
+  </div>}
+ </section>;
+}
