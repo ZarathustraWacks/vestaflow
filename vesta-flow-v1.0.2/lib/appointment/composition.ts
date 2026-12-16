@@ -2,8 +2,9 @@ import {nurturePacket} from './nurture/connection';
 import {situationApproaches} from './nurture/detail-hooks';
 import {hookSources,recommendApproach,relevantSources,automaticEvidence} from './nurture/evidence-matching';
 import {libraryComposition,suggestedFields} from './nurture/context-compose';
+import {hiddenEvidenceText} from './evidence-text';
 /** Customer-scoped evidence for review-only composition; summaries never outrank dialogue. */
-export const COMPOSE_VERSION='transcript-situations-v3';
+export const COMPOSE_VERSION='transcript-situations-v4';
 export type ComposeSource={reviewOnly?:boolean;cues?:string[];id:string;kind:string;topic:string;text:string;at:string;rank:number;usable:boolean;reason:string;references:{id:string;quote:string;speaker?:string;at?:string}[]};
 export type ComposePacket={version:string;personId:string;revision:string;sources:ComposeSource[];warnings:string[];coverage:Record<string,boolean>;omitted:number;sourceCounts:Record<string,number>;contactPreferenceReview:boolean;timingHold:boolean;delivery:{ownerId:string;brokerName:string;coverageComplete:boolean;cadenceDue:boolean;pendingReplyAt?:string;conversations:any[];outbound:{id:string;body:string;at:string;brokerId:string;channel:string}[]}};
 export type ComposeSelection={templateId:string;sourceIds:string[];reference:string;reviewed:boolean;revision:string;phase?:'opening'|'follow-up'|'alternate-angle';values?:Record<string,string>;bindings?:Record<string,string>;hookMode?:'noted'|'check'|'none';reviewedAt?:string};
@@ -17,7 +18,7 @@ const topic=(s:string)=>/fha|financ|mortgage|lender|approval|loan/i.test(s)?'fin
 export function composePacket(detail:any,transcripts:any,shilo:any,now=Date.now()):ComposePacket{
  const personId=String(detail.lead.id),sources:ComposeSource[]=[],warnings:string[]=[];
  const coverage:Record<string,boolean>={transcripts:transcripts?.ok===true&&String(transcripts.personId)===personId,summaries:shilo?.ok===true&&shilo.status?.stale!==true,...Object.fromEntries(['notes','calls','textMessages','events','appointments','tasks'].map(k=>[k,detail.availability?.[k]?.ok===true]))};
- const add=(source:ComposeSource)=>{if(!source.text||sources.some(s=>s.id===source.id))return;if(source.at&&Date.parse(source.at)>now){warnings.push('Future-dated evidence was withheld.');return}sources.push(source)};
+ const add=(source:ComposeSource)=>{if(!source.text||sources.some(s=>s.id===source.id))return;if(hiddenEvidenceText(source.text)||source.references.some(r=>hiddenEvidenceText(r.quote))){warnings.push('Some source bodies are unavailable. Privacy placeholders were excluded from wording and evidence; available archived call passages remain separate context.');return}if(source.at&&Date.parse(source.at)>now){warnings.push('Future-dated evidence was withheld.');return}sources.push(source)};
  if(coverage.transcripts){
   const facts=new Map<string,any>();for(const f of [...(transcripts.facts||[]),...(transcripts.confirmed||[])])facts.set(f.id,f);
   for(const f of facts.values()){
@@ -64,12 +65,12 @@ export function composePacket(detail:any,transcripts:any,shilo:any,now=Date.now(
  const timingHold=!!latest&&pauseRequest(latest.text)||activeFacts.some((f:any)=>f.status==='confirmed'&&pauseRequest(clean(f.text)));
  const omitted=sources.length-selected.length;
  const nurture=nurturePacket(detail.lead,detail.collections,detail.availability,true);
- const delivery={ownerId:nurture.ownerId,brokerName:nurture.brokerName,coverageComplete:nurture.coverageComplete,cadenceDue:nurture.cadenceDue,pendingReplyAt:nurture.pendingReplyAt,conversations:nurture.sources.filter(s=>s.connected&&s.brokerId===nurture.ownerId).map(s=>({personId,sourceId:s.id,at:s.at,senderBrokerId:nurture.ownerId,participants:[nurture.ownerId],channel:'call',personal:true,connected:true,verified:true})),outbound:(detail.collections?.textMessages||[]).filter((r:any)=>(r.personId==null||String(r.personId)===personId)&&(/^(?:outbound|outgoing)\b/i.test(r.direction||r.type||'')||r.isIncoming===false)).map((r:any)=>({id:'fub:textMessages:'+r.id,body:String(r.body||r.message||'').slice(0,1800),at:time(r.sent||r.created||r.createdAt),brokerId:String(r.userId||r.createdById||''),channel:'sms'})).filter((r:any)=>r.at&&Date.parse(r.at)<=now).sort((a:any,b:any)=>Date.parse(b.at)-Date.parse(a.at)).slice(0,10)};
+ const delivery={ownerId:nurture.ownerId,brokerName:nurture.brokerName,coverageComplete:nurture.coverageComplete,cadenceDue:nurture.cadenceDue,pendingReplyAt:nurture.pendingReplyAt,conversations:nurture.sources.filter(s=>s.connected&&s.brokerId===nurture.ownerId).map(s=>({personId,sourceId:s.id,at:s.at,senderBrokerId:nurture.ownerId,participants:[nurture.ownerId],channel:'call',personal:true,connected:true,verified:true})),outbound:(detail.collections?.textMessages||[]).filter((r:any)=>(r.personId==null||String(r.personId)===personId)&&(/^(?:outbound|outgoing)\b/i.test(r.direction||r.type||'')||r.isIncoming===false)).map((r:any)=>({id:'fub:textMessages:'+r.id,body:hiddenEvidenceText(r.body||r.message)?'':String(r.body||r.message||'').slice(0,1800),at:time(r.sent||r.created||r.createdAt),brokerId:String(r.userId||r.createdById||''),channel:'sms'})).filter((r:any)=>r.at&&Date.parse(r.at)<=now).sort((a:any,b:any)=>Date.parse(b.at)-Date.parse(a.at)).slice(0,10)};
  const packet={delivery,allEvidenceKey:fingerprint(JSON.stringify(sources)),version:COMPOSE_VERSION,personId,sources:selected,warnings:[...new Set(warnings)],coverage,omitted,sourceCounts:counts,contactPreferenceReview,timingHold};
  return {...packet,revision:fingerprint(JSON.stringify(packet))};
 }
 export function referenceFor(source:ComposeSource|undefined,name:string){
- if(!source)return '';
+ if(!source||hiddenEvidenceText(source.text))return '';
  let text=source.text.split(/\s*Next step:/i)[0].trim().replace(/[.!?]+$/,'').replace(/^(?:the )?(?:customer|client)[’']s /i,'your ');
  for(const label of [name,name.split(/\s+/)[0]].filter(Boolean)){if(text.toLowerCase().startsWith(label.toLowerCase()+"'s " )||text.toLowerCase().startsWith(label.toLowerCase()+'’s ')){text='your '+text.slice(label.length+3);break}}
  for(const label of [name,name.split(/\s+/)[0],'The customer','Customer','The client','Client'].filter(Boolean)){
@@ -93,6 +94,7 @@ export function defaultComposeSelection(packet:ComposePacket,name:string,waiting
 export function composeReceipt(packet:ComposePacket,selection?:ComposeSelection){return {version:packet.version,personId:packet.personId,revision:packet.revision,coverage:packet.coverage,warnings:packet.warnings,omitted:packet.omitted,sourceCounts:packet.sourceCounts,situation:selection?{approachId:selection.templateId,phase:selection.phase||'opening',hookMode:selection.hookMode||'noted',bindings:selection.bindings}:null,consideredSourceIds:packet.sources.map(s=>s.id),selectedSources:packet.sources.filter(s=>selection?.sourceIds.includes(s.id)||Object.values(selection?.bindings||{}).includes(s.id))};}
 export function composeProposal(input:{leadId:string;name:string;channel:'sms'|'email';packet:ComposePacket;selection:ComposeSelection;waiting:boolean;variant?:number;now?:Date;drafts?:any[];history?:any[]}){
  const {packet,selection}=input;
+ if(hiddenEvidenceText(selection.reference)||Object.values(selection.values||{}).some(hiddenEvidenceText))throw Error('A selected detail contains unavailable source wording. Refresh the evidence and review an available passage.');
  if(packet.personId!==input.leadId||selection.revision!==packet.revision)throw Error('Customer evidence changed. Review the details before preparing a message.');
  if(packet.contactPreferenceReview)throw Error('The latest customer evidence needs a contact-preference review before outreach.');
  if((input.waiting||packet.timingHold)&&!['OUT-060-B','OUT-060-C'].includes(selection.templateId))throw Error('The customer’s timing requires a permission-based check-in approach.');
