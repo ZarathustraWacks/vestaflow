@@ -51,3 +51,22 @@ test('the word context and unrelated historical property costs cannot establish 
  const p=packet([fact('context',"Customer-stated context: Two years ago, the HOA was $900 and going up, so I decided against that property.",'property')]);
  const s=c.defaultComposeSelection(p,'Jordan',true);assert.equal(s.hookMode,'none');assert.match(s.values.permitted_preference_review,/CRM stage/);assert.equal(s.sourceIds.length,0);
 });
+
+test('hidden FUB bodies cannot become inquiry facts or hooks while archive context remains usable',()=>{
+ const d=detail(),hidden='* Body is hidden for privacy reasons *';
+ d.collections.textMessages=[{id:'hidden',personId:'42',direction:'inbound',body:hidden,created:at}];
+ const p=packet([fact('goal','Jordan wants a duplex home near family.')],d),s=c.defaultComposeSelection(p,'Jordan');
+ assert.equal(p.coverage.transcripts,true);assert.ok(p.sources.some(s=>s.kind==='confirmed-transcript'));
+ assert.ok(!p.sources.some(s=>s.text.includes('privacy reasons')));assert.match(p.warnings.join(' '),/placeholders were excluded/i);
+ assert.equal(p.delivery.pendingReplyAt,at);assert.equal(s.templateId,'OUT-041-B');assert.equal(s.values.inquiry_topic,'');assert.equal(s.reference,'');
+ // A call provides context, never fabricated wording for a newer hidden SMS.
+ assert.throws(()=>propose(p,s),/required facts/);
+ const contextual=c.selectionForApproach(p,'Jordan','OUT-058-A');assert.match(contextual.reference,/duplex home near family/);
+});
+test('HTML redactions and stale selected placeholders are rejected without clearing real stop signals',()=>{
+ const d=detail();d.collections.textMessages=[{id:'hidden',personId:'42',direction:'inbound',body:'<p>* Body is hidden for privacy reasons *</p>',created:at},{id:'stop',personId:'42',direction:'inbound',body:'Please stop contacting me.',created:'2026-12-08T18:00:00Z'}];
+ const p=packet([],d);assert.equal(p.contactPreferenceReview,true);assert.ok(p.sources.some(s=>s.text==='Please stop contacting me.'));
+ const clean=packet([fact('goal','Jordan wants a duplex home near family.')]),s=c.defaultComposeSelection(clean,'Jordan');s.reference='* Body is hidden for privacy reasons *';assert.throws(()=>propose(clean,s),/unavailable source wording/);
+ const forged={id:'old',kind:'customer-message',text:'* Body is hidden for privacy reasons *',usable:true,rank:90,at,topic:'needs',references:[]};
+ assert.equal(c.referenceFor(forged,'Jordan'),'');assert.equal(a.suggestedFields('OUT-041-B',[forged],'sms').values.inquiry_topic,'');
+});

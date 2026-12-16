@@ -1,9 +1,10 @@
 import type {ComposeSource} from '../composition';
 import {library} from './engine';
 import {hookPlan} from './detail-hooks';
+import {hiddenEvidenceText} from '../evidence-text';
 // Workflow notes remain visible to reviewers, but cannot become customer claims.
 export const internalEvidence=(s:ComposeSource)=>/\b(?:eml.only leads|swept to (?:your|the) sphere|make (?:it|this) an automation|pipeline automation|api key|internal note|assigned (?:broker|agent)|routing rule|sync error)\b/i.test(s.text);
-export const automaticEvidence=(s:ComposeSource)=>s.usable&&!s.reviewOnly&&!internalEvidence(s)&&['confirmed-transcript','transcript-finding','customer-message'].includes(s.kind);
+export const automaticEvidence=(s:ComposeSource)=>s.usable&&!s.reviewOnly&&!hiddenEvidenceText(s.text)&&!s.references.some(r=>hiddenEvidenceText(r.quote))&&!internalEvidence(s)&&['confirmed-transcript','transcript-finding','customer-message'].includes(s.kind);
 const rules:[RegExp,RegExp][]=[
  [/preapproval/,/\bpre.?approv|loan application|lender.*(?:review|document|application|status)|mortgage.*(?:application|approv)/i],
  [/lender_intro/,/lender|loan officer|mortgage.*(?:intro|connect)|introduc.*(?:lender|mortgage)/i],
@@ -36,7 +37,7 @@ const rules:[RegExp,RegExp][]=[
 export const policyField=(field:string)=>['permitted_relationship_context','permitted_preference_review'].includes(field);
 export const manualField=(field:string)=>/(?:_id$|_at$|_date$|_dates$|window|season|verified|price|property_address|resource_link|specialist_name|appointment|sale_milestone|returned_market|authorized_participants|routed_question)/.test(field);
 export function supportsField(field:string,s:ComposeSource){
- if(internalEvidence(s))return false;
+ if(internalEvidence(s)||hiddenEvidenceText(s.text)||s.references.some(r=>hiddenEvidenceText(r.quote)))return false;
  if(policyField(field)&&s.kind==='crm-record')return true;
  if(!s.usable)return false;
  if(field.startsWith('preapproval_')&&(s.cues?.includes('unit-approval')||/spot approval|unit.*approv|condo.*approv/i.test(s.text)))return false;
