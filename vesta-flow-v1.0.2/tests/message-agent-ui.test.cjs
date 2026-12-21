@@ -12,7 +12,7 @@ test('opening costs nothing; explicit generation, editing and use are separate a
   await act(async()=>button('Generate message').props.onClick());assert.equal(calls.filter(x=>x.init?.method==='POST').length,1);assert.equal(used.length,0);assert.equal(button('Use this draft').props.disabled,true);
   await act(async()=>tree.root.findByProps({'aria-label':'Generated message'}).props.onChange({target:{value:'My edited wording'}}));
   await act(async()=>tree.root.findByType('input').props.onChange({target:{checked:true}}));
-  await act(async()=>button('Use this draft').props.onClick());assert.equal(used[0][1],'My edited wording');assert.equal(used[0][0].message,result.message);assert.equal(calls.length,2);
+  await act(async()=>button('Use this draft').props.onClick());assert.equal(used[0][1],'My edited wording');assert.equal(used[0][0].message,result.message);assert.equal(calls.length,3);assert.equal(calls.filter(x=>x.init?.method==="POST").length,1);
  }finally{if(tree)await act(async()=>tree.unmount());global.fetch=old;delete global.sessionStorage}
 });
 test('uncertain network response resumes the same request, with no second POST',async()=>{
