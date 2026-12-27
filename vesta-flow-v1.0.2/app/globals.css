@@ -26,3 +26,21 @@
 .flowFocus,.customerBulkBar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:14px 0}.flowFocus button,.customerBulkBar button{padding:9px 13px;border:1px solid #d7d0c5;background:#fff;border-radius:9px;cursor:pointer}.flowFocus button.active{background:#1c1a16;color:#fff}.flowFocus small{width:100%;color:#777}.customerBulkBar{padding:0 20px}.customerBulkBar button:disabled{opacity:.45;cursor:not-allowed}.customerSelect{display:flex;align-items:center;gap:8px}.customerSelect input{width:17px;height:17px;accent-color:#78603d;flex-shrink:0}.relationshipFlag{display:inline-block!important;color:#69502d!important;background:#f5eddb;border-radius:6px;padding:3px 7px;margin-right:6px;font-size:11px}.bulkSchedule{max-height:90vh;overflow:auto;width:min(700px,95vw);padding:24px;background:#fff;border-radius:20px}.bulkSchedule header{display:flex;justify-content:space-between;gap:16px}.bulkSchedule label{display:grid;gap:6px;margin:15px 0}.bulkSchedule input,.bulkSchedule select{padding:10px;border:1px solid #d2cabb;border-radius:8px}.bulkSchedule p,.bulkSchedule small{line-height:1.5}.bulkActions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.bulkActions button{padding:10px 14px;border-radius:8px;border:1px solid #c7bca9;background:#1d1a16;color:#fff;cursor:pointer}.bulkActions button:disabled{opacity:.5}.bulkPreview{background:#faf7f0;padding:16px;border-radius:9px}.bulkPreview ul{max-height:250px;overflow:auto;padding-left:20px}.bulkPreview li{padding:5px}.bulkPreview li small{display:block}.bulkVerified{color:#257444}.bulkFailed{color:#a33125}
 /* My tasks: compact view switch; selected palette supplies the colors. */
 .taskViewSwitch{display:inline-flex;gap:4px;padding:4px;margin-bottom:16px;background:var(--flow-ui-soft,#eee9df);border:1px solid var(--flow-ui-border,#d7d0c5);border-radius:11px}.taskViewSwitch button{font:inherit;font-size:13px;padding:10px 16px;border:0;border-radius:7px;background:transparent;color:var(--flow-ui-ink,#292922);cursor:pointer}.taskViewSwitch button[aria-selected=true]{background:var(--flow-ui-accent,#315d5b);color:var(--flow-ui-onAccent,#fff)}.taskViewSwitch button:focus-visible{outline:2px solid var(--flow-ui-accent,#315d5b);outline-offset:3px}
+
+.actionSwitch{display:grid;grid-template-columns:1fr 1fr;position:relative;isolation:isolate;width:min(100%,340px);padding:4px;margin:16px 0 12px;border:1px solid #cbd5dc;background:#edf1f4;border-radius:24px}
+.actionSwitch::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc(50% - 4px);border-radius:22px;background:#193d52;box-shadow:0 2px 5px #14324b21;transition:transform .2s ease;z-index:-1}
+.actionSwitch[data-hot=true]::before{transform:translateX(100%)}
+.actionSwitch button,.hotRoster button{cursor:pointer;font:inherit;font-weight:650;color:#244356;background:transparent;border:0}
+.actionSwitch button{min-height:40px;font-size:14px;border-radius:21px}
+.actionSwitch button[aria-pressed=true]{color:white}
+.hotRoster{border:1px solid #d9e1e6;border-radius:16px;background:white;color:#18374a;overflow:hidden;margin-bottom:20px}
+.hotRoster header,.hotRoster article,.hotRoster p{padding:16px 20px}
+.hotRoster header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;background:#f4f8fa}
+.hotRoster article{display:grid;grid-template-columns:1fr 1.25fr auto;gap:14px;align-items:center;border-top:1px solid #e2e9ed;overflow-wrap:anywhere}
+.hotRoster small,.hotRoster header span{display:block;color:#526773;font-size:14px;line-height:1.45}
+.hotRoster .hotLate{color:#a33c20}
+.hotRoster .hotName{padding:0;text-align:left;font-size:17px}
+.hotRoster .hotOpen{padding:10px 14px;border:1px solid #c1d3dc;border-radius:10px;font-size:14px}
+.hotRoster button:hover{text-decoration:underline}
+@media(max-width:680px){.hotRoster article{grid-template-columns:1fr;gap:8px}.hotRoster header{gap:4px}.actionSwitch{width:100%}}
+@media(prefers-reduced-motion:reduce){.actionSwitch::before{transition:none}}

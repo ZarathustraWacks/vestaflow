@@ -1,3 +1,4 @@
+import {overdueHotAction} from './hot-list';
 import {scheduledTaskHold,responseStillOutstanding} from '@/lib/policy/scheduled-task';
 import {dueCadenceAction} from '@/lib/policy/cadence-action';
 import {applyOperationalNextAction,currentNextAction,operationalNextActionsEnabled,NEXT_ACTION_RECEIPT} from '@/lib/next-action/operational';
@@ -15,7 +16,7 @@ export function flowEventIndex(events:FlowEvent[]){
 }
 const resolutionKinds=new Set(['management.reroute','management.return','management.nurture','management.kill']);
 
-function latestOwnership(lead:any,events:FlowEvent[]){
+export function latestOwnership(lead:any,events:FlowEvent[]){
  const ownership=events.find(event=>event.kind==='management.reroute'||event.kind==='management.return');
  return ownership?{id:ownership.targetUserId??lead.assignedUserId,name:ownership.targetUserName||lead.assignedUserName}:{id:lead.assignedUserId,name:lead.assignedUserName};
 }
@@ -96,7 +97,9 @@ export function buildFlowQueue(leads:any[],events:FlowEvent[],brokerId:number|nu
   items.push({relationship,id:supported?lead.nextAction.actionId:`${lead.id}:${lead.decisionSnapshotId}`,leadId:String(lead.id),lead,effectiveOwnerId:owner.id,effectiveOwnerName:owner.name,priorityScore:score,priorityLabel:supported?lead.decision.urgency:lead.contextConflict?'Today':relationship.needsContactNow?'Immediate':recommendation?'Today':lead.decision?.urgency||'Monitor',recommendedAction:signalOnly?'Review Smart List opportunity':recommendation||lead.decision?.label||lead.recommendedAction,rationale:supported?lead.nextAction.plan.reason:lead.contextConflict?lead.decision.rationale:recommendation?(relationship.needsContactNow?'No successful contact is established. An outreach attempt still clears its own response timer; subsequent attempts follow the approved cadence.':relationship.needsCadencePlan||relationship.cadenceConflict?'Confirm the intended cadence or schedule a follow-up. Flow does not assign a weekly or monthly tag automatically.':'The Important tag identifies a relationship to plan and prioritize.'):lead.decision?.rationale||lead.recommendedAction,consequence:lead.decision?.consequence||'The opportunity may continue aging.',skipCount,lastEvent:history[0]||null});
  }
  for(const item of items){const attention=smartListAttention(item.lead);if(attention.available)item.rationale=[item.rationale,attention.reason].filter(Boolean).join(' ');}
- return items.sort((a,b)=>b.priorityScore-a.priorityScore||a.lead.governanceScore-b.lead.governanceScore).map((item,index)=>({...item,position:index+1}));
+ const now=Date.now();
+ const urgent=new Set(items.filter(item=>overdueHotAction(item.lead,now)));
+ return items.sort((a,b)=>Number(urgent.has(b))-Number(urgent.has(a))||b.priorityScore-a.priorityScore||a.lead.governanceScore-b.lead.governanceScore).map((item,index)=>({...item,position:index+1}));
 }
 
 export function buildManagementExceptions(leads:any[],events:FlowEvent[],users:any[]):ManagementException[]{

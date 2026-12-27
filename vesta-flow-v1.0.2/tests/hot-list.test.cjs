@@ -1,0 +1,31 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),Module=require('node:module'),ts=require('typescript');
+const root=path.resolve(__dirname,'..'),resolve=Module._resolveFilename;Module._resolveFilename=function(r,p,m,o){return resolve.call(this,r.startsWith('@/')?path.join(root,r.slice(2)):r,p,m,o)};
+require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
+const {hotList,isHotStage,overdueHotAction}=require('../lib/flow/hot-list.ts');
+const {buildFlowQueue}=require('../lib/flow/engine.ts');
+const lead=(id,stage)=>({id,stage,name:id,assignedUserId:7,leadLane:'buyer',tags:[],decision:{urgency:'Today',label:'Call'},governanceScore:65,decisionSnapshotId:id});
+test('only the seven stages and their CRM aliases qualify',()=>{
+ for(const s of ['Appointment Set','Met with Customer','Appointment Met','Showing Homes','Listing Agreement','Listing Agreements','Submitting Offers','Active Listing','Under Contract',' Offers Submitted '])assert.ok(isHotStage(s),s);
+ for(const s of ['Opening','Lead','Attempted Contact','Spoke with Customer','Nurture','Closed','Trash','Cold Leads','Unknown',null])assert.equal(isHotStage(s),false);
+});
+test('Hot List includes non-due and held leads, respects reroutes, and links only available actions',()=>{
+ const a=lead('A','Under Contract'),b=lead('B','Showing Homes'),c=lead('C','Lead');
+ const rows=hotList([{...a,flowActionHeld:true},b,c,{...a,id:'D',flowOwnerId:8},{...b,id:'E',assignedUserId:8,flowOwnerId:7}], [{leadId:'B'}],7);
+ assert.deepEqual(rows.map(x=>x.lead.id),['B','A','E']);assert.equal(rows[1].action,undefined);assert.deepEqual(hotList([a],[],null),[]);
+});
+test('an overdue hot action outranks ordinary work without removing it',()=>{
+ const ordinary={...lead('A','Lead'),cadenceStatus:'overdue',overdueTaskCount:3,governanceScore:0};
+ const hot={...lead('B','Showing Homes'),cadenceStatus:'overdue',governanceScore:95};
+ assert.deepEqual(buildFlowQueue([ordinary,hot],[],7).map(x=>x.leadId),['B','A']);
+ assert.equal(overdueHotAction({...hot,cadenceStatus:'current',nextTaskAt:'2030-01-01'},Date.parse('2026-01-01')),false);
+ assert.ok(overdueHotAction({...hot,cadenceStatus:'current',overdueTaskCount:1},Date.now()));
+});
+test('the roster renders an available action separately from contacts without work',()=>{
+ require.extensions['.tsx']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,f);
+ const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+ const {HotList}=require('../components/HotList.tsx');
+ const a=lead('Alex','Active Listing'),b=lead('Kai','Met with Customer');
+ const markup=renderToStaticMarkup(React.createElement(HotList,{customers:[a,b,lead('Other','Lead')],queue:[{leadId:'Kai',lead:{...b,cadenceStatus:'overdue'},recommendedAction:'Call'}],brokerId:7}));
+ assert.match(markup,/Kai.*Overdue.*View action.*Alex.*No action due.*View details/);
+ assert.doesNotMatch(markup,/Other/);
+});
