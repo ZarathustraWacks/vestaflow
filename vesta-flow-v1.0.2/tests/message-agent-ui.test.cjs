@@ -9,7 +9,7 @@ test('opening costs nothing; explicit generation, editing and use are separate a
  const old=global.fetch;let id;global.fetch=async(url,init)=>{calls.push({url,init});if(init?.method==='POST'){id=JSON.parse(init.body).id;return Response.json({ok:true,id,status:'submitted'})}return Response.json({ok:true,id,personId:'42',status:'complete',result,sent:false})};let tree;
  try{await act(async()=>{tree=create(React.createElement(Generate,{personId:'42',channel:'sms',previousDraft:'Human draft',onUse:(...args)=>used.push(args)}))});assert.equal(calls.length,0);
   const button=label=>tree.root.findAllByType('button').find(x=>x.children.includes(label));
-  await act(async()=>button('Generate message').props.onClick());assert.equal(calls.filter(x=>x.init?.method==='POST').length,1);assert.equal(used.length,0);assert.equal(button('Use this draft').props.disabled,true);
+  await act(async()=>button('Generate message').props.onClick());assert.equal(calls.filter(x=>x.init?.method==='POST').length,1);assert.equal(JSON.parse(calls[0].init.body).previousDraft,'');assert.equal(used.length,0);assert.equal(button('Use this draft').props.disabled,true);
   await act(async()=>tree.root.findByProps({'aria-label':'Generated message'}).props.onChange({target:{value:'My edited wording'}}));
   await act(async()=>tree.root.findByType('input').props.onChange({target:{checked:true}}));
   await act(async()=>button('Use this draft').props.onClick());assert.equal(used[0][1],'My edited wording');assert.equal(used[0][0].message,result.message);assert.equal(calls.length,3);assert.equal(calls.filter(x=>x.init?.method==="POST").length,1);

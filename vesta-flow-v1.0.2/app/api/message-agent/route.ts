@@ -1,3 +1,4 @@
+import {prepareBrief} from '../../../lib/message-agent/brief';
 import {NextRequest} from 'next/server';
 import {getFubSession,isFubManager,sessionUserId} from '@/lib/fub/session';
 import {fubRequest} from '@/lib/fub/client';
@@ -13,9 +14,18 @@ export async function POST(request:NextRequest){
  let b;try{b=await input(request)}catch{return json({error:'Invalid generation request.'},400)}
  try{const response=await contact(request,{params:Promise.resolve({id:b.personId})});if(!response.ok)return response;const detail=await response.json();if(detail.mode==='demo')return json({error:'Generation requires live contact evidence.'},409);
  const c=contextFor(detail.lead),raw=detail.lead.raw||{};c.channel=b.channel;c.dnc=Boolean(raw.doNotContact||detail.lead.doNotContact||(b.channel==='sms'?raw.doNotText:raw.doNotEmail));
+ const originalBlock=preparationGate(c);
+ if(originalBlock)return json({error:originalBlock},409);
+ c.pathId=b.pathId||c.pathId;c.outcomeId=b.outcomeId||c.outcomeId;
+ let briefing;
+ try{if(b.choices)briefing=prepareBrief(c,b.choices)}
+ catch{return json({error:'The selected evidence is no longer available. Refresh and review it before generating.'},409)}
  const blocked=preparationGate(c);if(blocked||!messagingEligible(detail.lead))return json({error:blocked||'This contact is not eligible for messaging.'},409);
  if(['notes','calls','textMessages','appointments'].some(k=>detail.availability?.[k]?.ok!==true))return json({error:'Current contact history is incomplete. Retry when it is available.'},409);
- return messageService('',{...b,...user,policy:{blocked:false,plan:messagePlan(c),condition:c.condition,conditionCleared:false,contactContext:detail.lead.contactContext,selectedApproach:{pathId:b.pathId,outcomeId:b.outcomeId},approvedWording:(detail.lead.messageRuleSet?.rules||[]).filter((r:any)=>r.scope?.channel===b.channel&&r.scope?.pathId===b.pathId&&r.scope?.outcomeId===b.outcomeId&&!r.scope?.techniqueId).slice(0,20),compositionWarnings:c.composition?.warnings,timingHold:c.composition?.timingHold}});
+ const template=briefing?.selection?.templateId;
+ const technique=template?.match(/^(OUT-\d{3})-[A-Z]$/)?.[1]||'';
+ const {choices,...requestBody}=b;
+ return messageService('',{...requestBody,...user,policy:{briefing,technique,blocked:false,plan:messagePlan(c),condition:c.condition,conditionCleared:false,contactContext:detail.lead.contactContext,selectedApproach:{pathId:b.pathId,outcomeId:b.outcomeId},approvedWording:(detail.lead.messageRuleSet?.rules||[]).filter((r:any)=>r.scope?.channel===b.channel&&r.scope?.pathId===b.pathId&&r.scope?.outcomeId===b.outcomeId&&(!r.scope?.techniqueId||r.scope.techniqueId===technique)).slice(0,20),compositionWarnings:c.composition?.warnings,timingHold:c.composition?.timingHold}});
  }catch{return json({error:'Current contact evidence could not be verified.'},503)}
 }
 export async function GET(request:NextRequest){const user=actor(request);if(!user)return json({error:'FUB authorization required.'},401);const id=request.nextUrl.searchParams.get('id')||'',personId=request.nextUrl.searchParams.get('personId')||'';if(!/^[a-f0-9-]{36}$/.test(id)||!(/^[1-9]\d{0,19}$/).test(personId))return json({error:'Invalid request.'},400);

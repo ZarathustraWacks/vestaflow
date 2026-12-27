@@ -1,13 +1,15 @@
 'use client';
 import React,{useEffect,useRef,useState} from 'react';
-type Result={status:'draft'|'hold';message:string;subject:string;strategy:string;evidence:{id:string;quote:string;speaker:string;at:string;kind?:string;scope?:string}[];conversation?:{primary?:{contactAt:string;clockBasis:string}|null;recentMessages:number;unavailableMessages:number;archivePartial:boolean;evidenceOmitted:boolean};warnings:string[];evidenceAsOf:string;generatedAt:string;requiresReview:true;sent:false;version:string};
-type Props={personId:string;channel:'sms'|'email';pathId?:string;outcomeId?:string;previousDraft?:string;disabled?:boolean;onUse?:(result:Result,edited:string,requestId:string)=>Promise<void>|void};
-export default function GenerateMessage({personId,channel,pathId='',outcomeId='',previousDraft='',disabled=false,onUse}:Props){
+type Result={brief?:{goal:string;why:string;unknowns:string[];checks:string[];facts:{label:string;quote:string;at:string;speaker:string}[]};status:'draft'|'hold';message:string;subject:string;strategy:string;evidence:{id:string;quote:string;speaker:string;at:string;kind?:string;scope?:string}[];conversation?:{primary?:{contactAt:string;clockBasis:string}|null;recentMessages:number;unavailableMessages:number;archivePartial:boolean;evidenceOmitted:boolean};warnings:string[];evidenceAsOf:string;generatedAt:string;requiresReview:true;sent:false;version:string};
+type Props={choices?:unknown;personId:string;channel:'sms'|'email';pathId?:string;outcomeId?:string;previousDraft?:string;disabled?:boolean;onUse?:(result:Result,edited:string,requestId:string)=>Promise<void>|void};
+export default function GenerateMessage({choices,personId,channel,pathId='',outcomeId='',previousDraft='',disabled=false,onUse}:Props){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[instructions,setInstructions]=useState(''),[result,setResult]=useState<Result|null>(null),[edited,setEdited]=useState(''),[pending,setPending]=useState(''),[reviewed,setReviewed]=useState(false),[notice,setNotice]=useState('');
+ const [revise,setRevise]=useState(false);
  const request=useRef<any>(null),active=useRef(true),running=useRef(false),scope=JSON.stringify([personId,channel,pathId,outcomeId]),scopeRef=useRef(scope);scopeRef.current=scope;
  const storage='vesta:message-agent:'+scope;
- useEffect(()=>{active.current=true;try{const saved=sessionStorage.getItem(storage);if(saved){const parsed=JSON.parse(saved);if(parsed.id&&Date.now()-parsed.at<600000){request.current={id:parsed.id};setPending(parsed.id)}}}catch{}return()=>{active.current=false}},[storage]);
- const keep=(id:string)=>{setPending(id);try{sessionStorage.setItem(storage,JSON.stringify({id,at:Date.now()}))}catch{}};
+ const choiceVersion=JSON.stringify(choices||{}).split('').reduce((n,c)=>Math.imul(n^c.charCodeAt(0),16777619),2166136261);
+ useEffect(()=>{active.current=true;try{const saved=sessionStorage.getItem(storage);if(saved){const parsed=JSON.parse(saved);if(parsed.id&&(parsed.choiceVersion===choiceVersion||(!choices&&!parsed.choiceVersion))&&Date.now()-parsed.at<600000){request.current={id:parsed.id};setPending(parsed.id)}}}catch{}return()=>{active.current=false}},[storage]);
+ const keep=(id:string)=>{setPending(id);try{sessionStorage.setItem(storage,JSON.stringify({id,choiceVersion,at:Date.now()}))}catch{}};
  const clear=()=>{setPending('');try{sessionStorage.removeItem(storage)}catch{}};
  const run=async(resume=false)=>{
   if(running.current||disabled)return;running.current=true;setBusy(true);setError('');setNotice('');setReviewed(false);const startedScope=scope;
@@ -15,7 +17,7 @@ export default function GenerateMessage({personId,channel,pathId='',outcomeId=''
   try{
    let id=request.current?.id;
    if(!resume){id=crypto.randomUUID();request.current={id};keep(id);setResult(null);
-    const response=await fetch('/api/message-agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,requestedAt:new Date().toISOString(),personId,channel,pathId,outcomeId,instructions,previousDraft}),signal:AbortSignal.timeout(60000)});const data=await response.json();
+    const response=await fetch('/api/message-agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,requestedAt:new Date().toISOString(),personId,channel,pathId,outcomeId,instructions,choices,previousDraft:revise?(edited||previousDraft):''}),signal:AbortSignal.timeout(60000)});const data=await response.json();
     if(!valid())return;
     if(!response.ok){if(response.status<500||data.retryableRequest===false){clear();request.current=null}throw Error(data.error||data.detail||'Generation could not start.')}
    }
@@ -44,11 +46,16 @@ export default function GenerateMessage({personId,channel,pathId='',outcomeId=''
  return <section aria-label="On-demand message generator" style={{border:'1px solid #ccd5df',borderRadius:10,padding:14,margin:'12px 0'}}>
   <p><b>Generate from current evidence</b><br/><small>Runs only when you ask. Uses available conversation evidence and your selected approach.</small></p>
   <label>Adjust the approach (optional)<textarea aria-label="Message generation instructions" value={instructions} maxLength={1000} rows={2} disabled={busy} onChange={e=>setInstructions(e.target.value)} placeholder="For example: warmer, shorter, focus on their latest question"/></label>
+  {(previousDraft||edited)&&<button type="button" aria-pressed={revise} disabled={busy||Boolean(pending)} onClick={()=>setRevise(!revise)}>{revise?'Revising existing wording · switch to fresh draft':'Start fresh · use existing wording instead'}</button>}
   <button disabled={busy||disabled||Boolean(pending)} onClick={()=>void run(false)}>{busy?'Generating message…':result?'Generate another message':'Generate message'}</button>
   {pending&&!busy&&<button disabled={disabled} onClick={()=>void run(true)}>Resume generation</button>}
   {pending&&!busy&&<small> This request is retained briefly so retries do not start another paid run.</small>}
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
   {result&&<div><p>{result.strategy}</p>
+   {result.brief&&<section aria-label="Customer briefing"><strong>{result.brief.goal}</strong><p>{result.brief.why}</p>
+    {result.brief.facts.map((f,i)=><blockquote key={i}><b>{f.label}</b> · {f.speaker} · {f.at?new Date(f.at).toLocaleDateString():'Date unknown'}<br/>{f.quote}</blockquote>)}
+    {result.brief.unknowns.length>0&&<p>Check before use · {result.brief.unknowns.join(' · ')}</p>}
+    <small>{result.brief.checks.join(' · ')}. Edits still require human review.</small></section>}
    {result.conversation&&<p><b>Conversation used</b><br/>
     {result.conversation.primary?<span>Latest verified call · {new Date(result.conversation.primary.contactAt).toLocaleString()}{result.conversation.primary.clockBasis==='call-record-created'?' (record time)':''}</span>:<span>No verified primary call</span>}
     <br/>{result.conversation.recentMessages} {result.conversation.primary?'messages since the call':'recent messages'} included
