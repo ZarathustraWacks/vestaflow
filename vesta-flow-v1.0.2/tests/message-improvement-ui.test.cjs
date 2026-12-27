@@ -18,3 +18,21 @@ test('manager can review an exact correction, publish its scoped rule and disabl
   await act(async()=>button('Approved wording').props.onClick());assert.ok(button('Disable this rule'));await act(async()=>button('Disable this rule').props.onClick());assert.equal(calls[2].kind,'rule-disable');assert.equal(calls[2].expectedRevision,1);assert.equal(report.activeRules.length,0);
  }finally{if(tree)await act(async()=>tree.unmount());global.fetch=previous}
 });
+test('tracking panel shows the observed edit and supports reversible scoped prompt review',async()=>{
+ const Tracking=require('../app/message-review/Tracking.tsx').default;
+ const p={scope:'office-sms',category:'tone',instruction:'Plain wording',contacts:4,revision:0,enabled:false};
+ const data={states:{matched:4},groups:[{scope:p.scope,strategy:{purpose:'answer'},windows:{24:{mature:3,replies:2,comparable:3}}}],proposals:[p],examples:[{flow:['edited'],changes:['tone'],state:'matched',original:'original',sent:'edited',outsideFlow:[]}]};
+ const old=global.fetch,changes=[];let tree;
+ global.fetch=async(url,init)=>{
+  if(init.method==='POST'){const d=JSON.parse(init.body);changes.push(d);p.enabled=d.enabled;p.revision++}
+  return {ok:true,json:async()=>data}
+ };
+ try{
+  await act(async()=>{tree=create(React.createElement(Tracking))});
+  assert.match(JSON.stringify(tree.toJSON()),/edited/);
+  for(const name of ['Approve for future drafts','Remove from future drafts']){
+   await act(async()=>tree.root.findAllByType('button').find(x=>x.children.includes(name)).props.onClick());
+  }
+  assert.deepEqual(changes.map(x=>[x.revision,x.enabled]),[[0,true],[1,false]]);
+ }finally{global.fetch=old;await act(async()=>tree?.unmount())}
+});

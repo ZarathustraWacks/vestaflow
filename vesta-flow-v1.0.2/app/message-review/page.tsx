@@ -1,4 +1,5 @@
 'use client';
+import Tracking from './Tracking';
 import {useEffect,useState} from 'react';
 import styles from './review.module.css';
 const categories=['relationship','timing','tone','next-step','accuracy','other'];
@@ -10,6 +11,7 @@ export default function MessageReview(){
  async function save(body:any){const response=await fetch('/api/flow/message-improvements',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();if(!response.ok||!data.durable)throw Error(data.error||'Review was not confirmed');await load(offset)}
  const download=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='vesta-message-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
  return <main className={styles.page}><header><a href="/">← Back to Flow</a><h1>Message review and improvement</h1><p>Compare human corrections, approve reusable language, and measure what changes. Review meaningful corrections first. Approval applies only to the reviewed wording and scope.</p></header>
+  {report&&<Tracking/>}
   <form className={styles.controls} onSubmit={e=>{e.preventDefault();void load(0)}}><label>Broker ID <input inputMode="numeric" pattern="[1-9][0-9]*" value={broker} onChange={e=>setBroker(e.target.value)} placeholder="All brokers"/></label><button disabled={loading}>Refresh report</button><button type="button" disabled={!report} onClick={download}>Download this report page</button></form>
   {error&&<p role="alert">{error}</p>}{loading&&<p role="status">Loading saved evidence…</p>}
   {report&&<><div className={styles.metrics}>{[['Saved drafts',report.summary.drafts],['Comparable drafts',report.summary.comparableDrafts],['Edited drafts',report.summary.editedDrafts],['Reviewed examples',report.summary.reviewedExamples],['Associated actions',report.summary.associatedActions]].map(([label,n])=><div key={label}><strong>{n}</strong><span>{label}</span></div>)}</div>

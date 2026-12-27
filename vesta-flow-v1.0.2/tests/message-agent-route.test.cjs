@@ -13,3 +13,11 @@ test('broker choices reach the plan without overriding a recorded restriction',a
  assert.deepEqual(p.selectedApproach,{pathId:'seller',outcomeId:'reply'});
  assert.ok(!('choices' in calls[0].body));
 });
+test('tracking uses the server namespace only',async()=>{
+ const prior=process.env.VESTA_FLOW_LEDGER_NAMESPACE;
+ try{
+  process.env.VESTA_FLOW_LEDGER_NAMESPACE='server_space';
+  await route.POST(req({flowSpace:'spoof'}));
+  assert.equal(calls[0].body.policy.flowSpace,'server_space');
+ }finally{if(prior===undefined)delete process.env.VESTA_FLOW_LEDGER_NAMESPACE;else process.env.VESTA_FLOW_LEDGER_NAMESPACE=prior}
+});

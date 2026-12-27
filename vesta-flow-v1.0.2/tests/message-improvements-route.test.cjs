@@ -6,3 +6,14 @@ const route=require('../app/api/flow/message-improvements/route.ts'),req=(query=
 test.beforeEach(()=>{auth=true;manager=false;calls=[];durable=true});
 test('unauthenticated users get no data, brokers may read reusable rules but not customer reviews',async()=>{auth=false;assert.equal((await route.GET(req('?mode=rules'))).status,401);auth=true;assert.equal((await route.GET(req())).status,403);assert.equal((await route.POST(req())).status,403);assert.equal((await route.GET(req('?mode=rules'))).status,200);assert.equal(calls.length,1)});
 test('manager reads are filtered and writes use actual actor and matching durable receipt',async()=>{manager=true;assert.equal((await route.GET(req('?brokerId=7&offset=50'))).status,200);assert.equal(calls[0].path,'/message-improvements/report?broker_id=7&offset=50');assert.equal((await route.POST(req('',{},'https://other.test'))).status,403);assert.equal((await route.POST(req('',{actorUserId:999,actorName:'Spoof'}))).status,200);assert.equal(calls.at(-1).body.actorUserId,7);assert.equal(calls.at(-1).body.actorName,'Actual Manager');durable=false;assert.equal((await route.POST(req())).status,503)});
+test('prompt access is manager-only and decisions whitelist trusted fields',async()=>{
+ assert.equal((await route.GET(req('?mode=tracking'))).status,403);
+ assert.equal((await route.POST(req('?mode=refinement'))).status,403);
+ manager=true;
+ assert.equal((await route.GET(req('?mode=tracking'))).status,200);
+ assert.equal(calls[0].path,'/message-improvements/tracking');
+ const input={scope:'01234567890123456789',category:'tone',enabled:true,revision:0};
+ await route.POST(req('?mode=refinement',{...input,actorUserId:777,instruction:'Injected'}));
+ assert.equal(calls[1].path,'/message-improvements/refinement');
+ assert.deepEqual(calls[1].body,{...input,actorUserId:7});
+});
