@@ -29,3 +29,12 @@ test('the roster renders an available action separately from contacts without wo
  assert.match(markup,/Kai.*Overdue.*View action.*Alex.*No action due.*View details/);
  assert.doesNotMatch(markup,/Other/);
 });
+test('each Hot List row links to its own FUB contact in a new tab with or without an action',()=>{
+ const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+ const {HotList}=require('../components/HotList.tsx');
+ const customers=[lead('123','Active Listing'),lead('456','Showing Homes'),lead('789','Lead')];
+ const html=renderToStaticMarkup(React.createElement(HotList,{customers,queue:[{leadId:'456',lead:customers[1]}],brokerId:7}));
+ const links=Array.from(html.matchAll(/<a class="hotFub" href="([^"]+)" target="_blank" rel="noopener noreferrer"[^>]*>Open in FUB/g),m=>m[1]);
+ const base=(process.env.NEXT_PUBLIC_FUB_WEB_BASE_URL||'https://app.followupboss.com/2/people/view').replace(/\/+$/,'');
+ assert.deepEqual(links,[base+'/456',base+'/123']);
+});

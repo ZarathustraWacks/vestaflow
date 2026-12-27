@@ -44,3 +44,5 @@
 .hotRoster button:hover{text-decoration:underline}
 @media(max-width:680px){.hotRoster article{grid-template-columns:1fr;gap:8px}.hotRoster header{gap:4px}.actionSwitch{width:100%}}
 @media(prefers-reduced-motion:reduce){.actionSwitch::before{transition:none}}
+.hotRoster .hotFub{display:inline-block;padding:5px 0;color:#116080;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.hotRoster .hotFub:hover{color:#193d52}
