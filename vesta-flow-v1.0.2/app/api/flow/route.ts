@@ -26,11 +26,13 @@ export async function GET(request:NextRequest){
   // spine remains the transparent fallback inside getFlowSpine, but the
   // normal request must not rebuild tens of thousands of contacts.
   const requested=request.nextUrl.searchParams.get('brokerId'),requestedId=requested!==null&&requested!==''?Number(requested):null;
+  const start=performance.now();
   const knownOwner=manager?requestedId:ownId;
   const earlyLists=knownOwner&&Number.isSafeInteger(knownOwner)&&knownOwner>0?readSmartListOpportunities(knownOwner):null;
   const attempts=recentAttempts();
   const savedEvents=listFlowQueueEvents().then(events=>({events}),()=>null);
   const spine=await getFlowSpine({ownUserId:ownId,manager,brokerId:requestedId});
+  const spineReady=performance.now();
   const brokers=discoverBrokers(spine.people.items,spine.users.items);
   let events:FlowEvent[]=[],storage=flowStorageStatus();
   try{const saved=await savedEvents;if(!saved)throw Error();events=saved.events}catch{if(process.env.NEXT_PUBLIC_VESTA_NEXT_ACTION_OPERATIONAL==='true')throw Error('The saved action history is unavailable. Keeping your last valid queue; refresh when the connection returns.');storage=degradedFlowStorageStatus()}
@@ -49,7 +51,12 @@ export async function GET(request:NextRequest){
     if(refreshed)people=people.map((lead:any)=>String(lead.id)===String(refreshId)?refreshed:lead);
    }catch(error){console.warn('[flow] selected-contact refresh unavailable',error instanceof Error?error.message:error)}
   }
-  const smartLists=await smartListRead;
+  // Keep the first queue independent of a slow optional Smart List.
+  // The normal refresh uses its completed, cached result.
+  const fastStart=!refreshId&&requestedId===null;
+  const smartLists=fastStart?await Promise.race([smartListRead,new Promise<{status:string;items:never[]}>(resolve=>setTimeout(()=>resolve({status:'warming',items:[]}),600))]):await smartListRead;
+  if(smartLists.status==='warming')after(async()=>{await Promise.allSettled([smartListRead])});
+  const enrichmentReady=performance.now();
   people=attachSmartListEvidence(people,smartLists.items);
   // Render's compact delivery omits full note bodies. Re-read only the
   // visible top candidates so broker-authored cadence notes reset the clock
@@ -61,7 +68,7 @@ export async function GET(request:NextRequest){
    const pending:Promise<any>[]=[];
    const bounded=(item:any)=>{const refresh=refreshOperationalLead(item.leadId,spine.users.items,spine.tasks.items,people.find((lead:any)=>String(lead.id)===String(item.leadId))).catch(()=>null);pending.push(refresh);return Promise.race([
     refresh,
-    new Promise<null>(resolve=>setTimeout(()=>resolve(null),2500)),
+    new Promise<null>(resolve=>setTimeout(()=>resolve(null),fastStart?650:2500)),
    ]);};
    after(async()=>{await Promise.allSettled(pending)});
    const refreshed=(await Promise.all(queue.slice(0,3).filter(item=>String(item.leadId)!==refreshedId).map(bounded))).filter(Boolean) as any[];
@@ -78,6 +85,6 @@ export async function GET(request:NextRequest){
   const unresolvedOwners=people.filter((lead:any)=>lead.assignedUserId!==null&&!spine.users.items.some((user:any)=>user.id===lead.assignedUserId)).length;
   const histories=flowEventIndex(events);
   const customers=people.filter(isOperationalLead).map((lead:any)=>({...((process.env.NEXT_PUBLIC_VESTA_NEXT_ACTION_PREVIEW==='true'||process.env.NEXT_PUBLIC_VESTA_NEXT_ACTION_OPERATIONAL==='true')?projectNextActionFacts(lead,histories.get(String(lead.id))?.[0]):{}),flowOwnerId:latestOwnership(lead,histories.get(String(lead.id))||[]).id,flowActionVersion:histories.get(String(lead.id))?.[0]?{id:histories.get(String(lead.id))![0].id,createdAt:histories.get(String(lead.id))![0].createdAt}:null,flowActionHeld:flowActionSuppressed(lead,histories.get(String(lead.id))||[]),decisionSnapshotId:lead.decisionSnapshotId,handRaiseAt:lead.handRaiseAt,overdueTaskCount:lead.overdueTaskCount,nextTaskAt:lead.nextTaskAt,cadenceStage:lead.cadenceStage,contactContext:lead.contactContext,relationship:flowRelationshipSignals(lead),id:lead.id,name:lead.name,stage:lead.stage,source:lead.source,leadLane:lead.leadLane,assignedUserId:lead.assignedUserId,assignedUserName:lead.assignedUserName,phones:lead.phones||[],emails:lead.emails||[],tags:lead.tags||[],cadenceLabel:lead.cadenceLabel,cadenceStatus:lead.cadenceStatus,cadenceDaysLate:lead.cadenceDaysLate,lastActivityAt:lead.lastActivityAt,lastCommunicationAt:lead.lastCommunicationAt,nextActionAt:lead.nextActionAt,nextActionSource:lead.nextActionSource,nextAppointmentAt:lead.nextAppointmentAt,governanceScore:lead.governanceScore,riskLevel:lead.riskLevel,decision:lead.decision,evidenceSummary:lead.evidenceSummary||null}));
-  return NextResponse.json({ok:true,smartListView:{status:smartLists.status,rows:buildSmartListRows(people,spine.tasks.items,smartLists.items,selectedBrokerId)},mode:spine.mode,dataState:spine.dataState,bulkScheduling:{enabled:spine.mode==='live'&&storage.available&&completionWritebackStatus(spine.mode).enabled},brokerId,brokers,queue,total:queue.length,tasks,taskSummary,customers,storage,writeback:completionWritebackStatus(spine.mode),policy:spine.policy,diagnostics:{smartListEvidence:smartLists.status,people:people.length,users:spine.users.items.length,brokers:brokers.length,ownersRecoveredFromLeads:brokers.filter(broker=>broker.source==='lead-owner').length,unresolvedOwners}});
+  return NextResponse.json({ok:true,smartListView:{status:smartLists.status,rows:buildSmartListRows(people,spine.tasks.items,smartLists.items,selectedBrokerId)},mode:spine.mode,dataState:spine.dataState,bulkScheduling:{enabled:spine.mode==='live'&&storage.available&&completionWritebackStatus(spine.mode).enabled},brokerId,brokers,queue,total:queue.length,tasks,taskSummary,customers,storage,writeback:completionWritebackStatus(spine.mode),policy:spine.policy,diagnostics:{elapsedMs:{spine:Math.round(spineReady-start),context:Math.round(enrichmentReady-spineReady),queue:Math.round(performance.now()-enrichmentReady)},smartListEvidence:smartLists.status,people:people.length,users:spine.users.items.length,brokers:brokers.length,ownersRecoveredFromLeads:brokers.filter(broker=>broker.source==='lead-owner').length,unresolvedOwners}});
  }catch(error){return NextResponse.json({ok:false,error:error instanceof Error?error.message:'Unable to build Vesta Flow queue.'},{status:500})}
 }
