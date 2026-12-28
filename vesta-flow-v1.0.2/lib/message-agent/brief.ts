@@ -43,6 +43,13 @@ export function prepareBrief(c:Context,choices:any) {
       values:n.reviewed?fields(n.values):{}}};
   }
   if(!s)return {...base,selection:undefined};
+  // Unconfirmed suggestions are a strategy choice, never broker-verified
+  // evidence. Rebuild the factual brief from the authenticated read alone.
+  if(s.reviewed===false&&p&&p.personId===c.leadId&&
+    ['opening','follow-up','alternate-angle'].includes(s.phase)&&/^OUT-\d{3}-[A-Z]$/.test(s.templateId)){
+    return {...base,selection:{templateId:text(s.templateId,80),phase:s.phase,reviewed:false,
+      hookMode:'none',reference:'',bindings:{},sources:[],values:{}}};
+  }
   if(!p||p.personId!==c.leadId||p.revision!==s.revision||typeof s.reviewed!=='boolean'||
     !Array.isArray(s.sourceIds)||s.sourceIds.length>12||!['opening','follow-up','alternate-angle'].includes(s.phase)||
     !['check','noted','none'].includes(s.hookMode))throw Error('Invalid evidence');

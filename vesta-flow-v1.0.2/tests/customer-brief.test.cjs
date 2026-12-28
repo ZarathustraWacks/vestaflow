@@ -15,3 +15,17 @@ test('unreviewed suggestions cannot supply reference wording or fact values',()=
  const c=context();c.composeSelection.reviewed=false;const packet=prepareBrief(c,brokerChoices(c));
  assert.equal(packet.selection.reference,'');assert.deepEqual(packet.selection.values,{});
 });
+
+test('unreviewed approach survives a new source revision without importing old facts',()=>{
+ const c=context();
+ Object.assign(c.composeSelection,{reviewed:false,templateId:'OUT-060-B',revision:'stale',bindings:{lease:'removed'}});
+ const choices=brokerChoices(c);
+ const brief=prepareBrief(c,choices);
+ assert.equal(brief.selection.templateId,'OUT-060-B');
+ assert.equal(brief.recordedCondition,'Lease ends in June');
+ assert.deepEqual(brief.selection.sources,[]);
+ assert.deepEqual(brief.selection.bindings,{});
+ assert.equal(brief.selection.reference,'');
+ choices.selection.reviewed=true;
+ assert.throws(()=>prepareBrief(c,choices));
+});
