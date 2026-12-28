@@ -26,6 +26,8 @@ export async function GET(request:NextRequest){
   // spine remains the transparent fallback inside getFlowSpine, but the
   // normal request must not rebuild tens of thousands of contacts.
   const requested=request.nextUrl.searchParams.get('brokerId'),requestedId=requested!==null&&requested!==''?Number(requested):null;
+  const knownOwner=manager?requestedId:ownId;
+  const earlyLists=knownOwner&&Number.isSafeInteger(knownOwner)&&knownOwner>0?readSmartListOpportunities(knownOwner):null;
   const attempts=recentAttempts();
   const savedEvents=listFlowQueueEvents().then(events=>({events}),()=>null);
   const spine=await getFlowSpine({ownUserId:ownId,manager,brokerId:requestedId});
@@ -36,7 +38,7 @@ export async function GET(request:NextRequest){
   const selectedBrokerId=Number.isFinite(brokerId as number)?brokerId:null;
   const refreshId=request.nextUrl.searchParams.get('refreshLeadId');
   let people:any[]=spine.people.items.map((lead:any)=>enrichFlowContext(lead,spine.tasks.items));
-  const smartListRead=selectedBrokerId!==null?readSmartListOpportunities(selectedBrokerId):Promise.resolve({status:'no-owner',items:[]});
+  const smartListRead=earlyLists??(selectedBrokerId!==null?readSmartListOpportunities(selectedBrokerId):Promise.resolve({status:'no-owner',items:[]}));
   if(spine.mode==='live')people=mergeRecent(people,await attempts);
   const selected=refreshId?people.find((lead:any)=>String(lead.id)===refreshId):null;
   let refreshedId:string|null=null;

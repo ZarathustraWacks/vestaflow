@@ -144,6 +144,10 @@ async function getBrokerFlowSpine(ownUserId:number):Promise<any>{
 export async function getFlowSpine(options:{ownUserId?:number|null;manager?:boolean;brokerId?:number|null}={}):Promise<any>{
  if(shouldUseDemo())return getSpine();
  if(options.ownUserId&&options.manager===false)return getBrokerFlowSpine(options.ownUserId);
+ // A known selection already returns the roster with its assigned slice.
+ if(options.manager&&Number.isSafeInteger(options.brokerId)&&Number(options.brokerId)>0){
+  return getBrokerFlowSpine(Number(options.brokerId));
+ }
  // Managers need the full broker roster, but the initial queue only needs one
  // selected broker. Read the compact manifest first, then use the indexed
  // assigned endpoint instead of downloading every published page on startup.

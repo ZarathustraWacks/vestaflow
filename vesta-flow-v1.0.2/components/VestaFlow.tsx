@@ -63,7 +63,16 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
  };
  const loadManagement=async()=>{setLoading(true);setError('');try{const response=await fetch('/api/flow/management',{cache:'no-store'}),json=await response.json();if(!response.ok||!json.ok)throw new Error(json.error||'Unable to load management queue');setManagement(json);const selected=json.exceptions.find((item:any)=>item.passEvent.id===selectedException?.passEvent?.id)||json.exceptions[0]||null;setSelectedException(selected);if(selected)setManagementForm((current:any)=>({...current,targetUserId:current.targetUserId||selected.recommendedBrokerId||''}))}catch(e){setError(e instanceof Error?e.message:'Unable to load management queue')}finally{setLoading(false)}};
  useEffect(()=>{const handoff=parseMessagingHandoff(new URLSearchParams(window.location.search));if(handoff){setMessageHandoff(handoff);setView('appointments');void loadFlow(handoff.brokerId)}else void loadFlow()},[]);
- useEffect(()=>{if((view!=='flow'&&!(view==='tasks'&&taskView==='smartlists'))||brokerId===null)return;const timer=window.setInterval(()=>{void loadFlow(brokerId,view==='flow'?selectedLeadId:null,true)},20000);return()=>window.clearInterval(timer)},[view,brokerId,selectedLeadId,taskView]);
+ useEffect(()=>{
+  if((view!=='flow'&&!(view==='tasks'&&taskView==='smartlists'))||brokerId===null)return;
+  const check=()=>{
+   if(document.visibilityState==='visible'&&navigator.onLine!==false)void loadFlow(brokerId,view==='flow'?selectedLeadId:null,true);
+  };
+  const timer=window.setInterval(check,20000);
+  document.addEventListener('visibilitychange',check);
+  window.addEventListener('online',check);
+  return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',check);window.removeEventListener('online',check)};
+ },[view,brokerId,selectedLeadId,taskView]);
  useEffect(()=>{if(view==='management')loadManagement()},[view]);
  const visibleQueue=useMemo(()=>(data?.queue||[]).filter((item:any)=>flowFocus==='new-contact'?item.relationship?.needsContact:flowFocus==='important'?item.relationship?.important:flowFocus==='nurture-plan'?item.relationship?.needsCadencePlan||item.relationship?.cadenceConflict:true),[data,flowFocus]);
  const current=visibleQueue.find((item:any)=>item.leadId===selectedLeadId)||visibleQueue[0]||null,currentBroker=data?.brokers?.find((broker:any)=>broker.id===brokerId);
@@ -88,12 +97,18 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
   }catch(e){setError(e instanceof Error?e.message:'Unable to record action')}
   finally{setLoading(false);submission.current=false;if(refreshId)void loadFlow(owner,refreshId,true)}
  };
+ const [opening,setOpening]=useState<string|null>(null);
  const intelligenceRequest=useRef<AbortController|null>(null);
  useEffect(()=>()=>intelligenceRequest.current?.abort(),[brokerId]);
+ useEffect(()=>{
+  if(opening!==null&&(view!=='flow'||(!showHot&&String(current?.leadId)!==opening))){
+   intelligenceRequest.current?.abort();setOpening(null);setLoading(false);
+  }
+ },[current?.leadId,opening,view,showHot]);
  const openIntelligence=async(target=current)=>{
   if(!target)return;
   intelligenceRequest.current?.abort();
-  const request=new AbortController();intelligenceRequest.current=request;
+  const request=new AbortController();intelligenceRequest.current=request;setOpening(String(target.leadId));
   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(20000)]);
   setLoading(true);setError('');
   try{
@@ -109,7 +124,7 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
     setHistory(result?.events||[]);
     setDetail((old:any)=>old&&String(old.lead?.id)===String(target.leadId)?{...old,historyState:Array.isArray(result?.events)?'ready':'unavailable'}:old)});
   }catch(e){if(!request.signal.aborted)setError(e instanceof Error?e.message:'Unable to load lead intelligence')}
-  finally{if(intelligenceRequest.current===request)setLoading(false)}
+  finally{if(intelligenceRequest.current===request){setOpening(null);setLoading(false)}}
  };
  const resolveException=async()=>{if(!selectedException)return;setLoading(true);setError('');try{const payload={passEventId:selectedException.passEvent.id,actorName:'Management',...managementForm,...(managementForm.kind==='management.nurture'&&managementForm.returnAt?{returnAt:new Date(managementForm.returnAt).toISOString()}:{})};const response=await fetch('/api/flow/management',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),json=await response.json();if(!response.ok||!json.ok)throw new Error(json.error||'Unable to resolve exception');setNotice(`Management decision recorded: ${managementForm.kind.replace('management.','')}.`);setManagementForm({kind:'management.reroute'});await loadManagement()}catch(e){setError(e instanceof Error?e.message:'Unable to resolve exception')}finally{setLoading(false)}};
  const loadAppointmentContact=useCallback(async(id:string)=>{const response=await fetch(`/api/leads/${encodeURIComponent(id)}`,{cache:'no-store',signal:AbortSignal.timeout(20000)});const json=await response.json();if(!response.ok||!json.ok)throw new Error(json.error||'Contact evidence unavailable');return json;},[]);
@@ -144,6 +159,7 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
     onAction={id=>{setFlowFocus('all');setSelectedLeadId(id);setShowHot(false)}}
     onDetails={lead=>openIntelligence({leadId:String(lead.id),effectiveOwnerName:currentBroker?.name,effectiveOwnerId:brokerId})}/>}
   {view==='flow'&&data&&!showHot&&<div className="flowFocus" role="group" aria-label="Action queue focus">{[['new-contact','Buyer new / needs contact'],['all','All due actions'],['important','Important'],['nurture-plan','Nurture planning']].map(([key,label])=><button key={key} className={flowFocus===key?'active':''} aria-pressed={flowFocus===key} onClick={()=>{setFlowFocus(key);setSelectedLeadId(null)}}>{label}</button>)}<small>{Math.min(3,visibleQueue.length)} of {visibleQueue.length} Action Opportunities</small></div>}
+  {opening!==null&&view==='flow'&&<div role="status" className="flowNotice">Checking current calls, tasks and messages…</div>}
   {view==='flow'&&data&&!showHot&&data.brokers?.length>0&&<BrokerFlow item={current} choices={visibleQueue.slice(0,3)} selectedLeadId={current?.leadId||null} onSelect={setSelectedLeadId} broker={currentBroker} completedToday={progress?.brokerId===brokerId?progress?.completed:null} onAction={startAction} onDetails={()=>openIntelligence()} onRefresh={()=>loadFlow(brokerId,current?.leadId||null)} loading={loading} actionsAvailable={data.storage?.available!==false} completionSyncAvailable={data.writeback?.enabled!==false}/>}
   {view==='appointments'&&<AppointmentMessages key={`messages:${brokerId??'unresolved'}`} contacts={messageContacts} initialLeadId={messageHandoff?.leadId} scope={`flow:${brokerId??'unresolved'}`} brokerId={brokerId} loadContact={loadAppointmentContact} onReturnToFlow={async id=>{setShowHot(false);setFlowFocus('all');setSelectedLeadId(id);setView('flow');const refreshed=await loadFlow(brokerId,id);if(!refreshed?.queue?.some((item:any)=>String(item.leadId)===id)){setError('This contact could not be confirmed in the active queue. Your message draft remains saved; no completion was recorded.');return}setMessageOutcomeLeadId(id)}}/>}
   {view==='management'&&<ManagementFlow data={management} selected={selectedException} setSelected={setSelectedException} form={managementForm} setForm={setManagementForm} resolve={resolveException} refresh={loadManagement} loading={loading}/>}
@@ -190,7 +206,7 @@ function BrokerFlow({item,choices,selectedLeadId,onSelect,broker,completedToday,
   {lead.nextAction&&<div className="flowNotice"><div><b>Next objective: {lead.nextAction.plan.objective}</b><p>{lead.nextAction.nextAt?`Next time: ${fmt(lead.nextAction.nextAt)}`:lead.nextAction.plan.dueBasis}</p><small>Resolved when: {lead.nextAction.plan.resolvesWhen}</small></div></div>}<div className="whyNow"><div><span>Why now</span><b>{(lead.operationalResponseSlaStatus??lead.responseSlaStatus)==='pending'?'Active hand raise is inside the first-contact window.':(lead.operationalResponseSlaStatus??lead.responseSlaStatus)==='breached'?'The lead follow-up window elapsed; broker responsibility is unverified.':lead.cadenceStatus==='overdue'?`${lead.cadenceLabel} is overdue.`:lead.engagementBand}</b></div><div><span>Last activity</span><b>{fmt(lead.lastActivityAt)}</b></div><div><span>Last communication</span><b>{fmt(lead.lastCommunicationAt)}</b></div><div><span>Next obligation</span><b>{lead.nextActionSource?`${lead.nextActionSource} · ${fmt(lead.nextActionAt)}`:'None visible'}</b></div></div>
   <div className="inaction"><b>If no action is taken</b><p>{item.consequence}</p></div>
   {!actionsAvailable&&<p className="skipHistory">Live intelligence is connected. Outcome, skip, and pass controls will return when action storage reconnects.</p>}
-  <TranscriptFacts contactId={String(lead.id)}/><ConversationIntelligence brokerId={item.effectiveOwnerId} contactId={String(lead.id)} brief/>
+  <TranscriptFacts key={String(lead.id)} contactId={String(lead.id)}/><ConversationIntelligence key={String(item.effectiveOwnerId)+":"+String(lead.id)} brokerId={item.effectiveOwnerId} contactId={String(lead.id)} brief/>
   <div className="brokerActions"><button className="complete" disabled={!actionsAvailable||!completionSyncAvailable} onClick={()=>onAction('complete')}>Done &amp; sync to FUB</button><button disabled={!actionsAvailable} onClick={()=>onAction('skip')}>Skip this</button><button className="pass" disabled={!actionsAvailable} onClick={()=>onAction('pass')}>Pass on lead</button><button className="details" onClick={onDetails}>View full intelligence</button></div>
   {item.skipCount>0&&<p className="skipHistory">This item has been skipped {item.skipCount} time{item.skipCount===1?'':'s'} under the current intelligence snapshot.</p>}
   </section></>;
