@@ -36,3 +36,20 @@ test('extended contact reads retain incomplete evidence and never expand to acco
  assert.equal(result.items.length,12);
  assert.equal(data.length,1);
 });
+
+test('draft coverage distinguishes long history, failed continuation and missing sources',async()=>{
+ const mod={};
+ new Function('exports',ts.transpile(fs.readFileSync('lib/message-agent/history.ts','utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}))(mod);
+ const availability=Object.fromEntries(['calls','textMessages','appointments','notes'].map(k=>[k,{ok:true}]));
+ assert.deepEqual(mod.messageHistory(availability).missing,[]);
+ for(const key of Object.keys(availability)){
+  const pages=Array.from({length:13},(_,i)=>({[key]:[{id:i}],_metadata:{next:'t'+i}}));
+  const path='/'+key+'?personId=55';
+  const capped=await client([...pages]).contactHistoryPageSet(path);
+  const check=mod.messageHistory({...availability,[key]:{...capped,ok:false}});
+  assert.equal(check.missing.length,0);assert.ok(check.warning);
+  const failed=await client(pages.slice(0,2)).contactHistoryPageSet(path);
+  assert.equal(mod.messageHistory({...availability,[key]:{...failed,ok:false}}).missing.length,1);
+  assert.equal(mod.messageHistory({...availability,[key]:undefined}).missing.length,1);
+ }
+});

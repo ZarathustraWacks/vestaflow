@@ -86,7 +86,7 @@ export async function paginate<T>(
   initialPath: string,
   maxPages?: number,
   keepRecent = false,
-): Promise<{ items: T[]; pages: number; headers: Record<string, string>; metadata: Metadata; visited: string[]; partial?:boolean }> {
+): Promise<{ items: T[]; pages: number; headers: Record<string, string>; metadata: Metadata; visited: string[]; partial?:boolean;pageLimitReached?:boolean }> {
   const config = getConfig();
   const pageLimit = maxPages ?? config.maxPages;
   const initial = new URL(resolveFubUrl(initialPath));
@@ -127,7 +127,7 @@ export async function paginate<T>(
     nextUrl = null;
   }
 
-  if(nextUrl && keepRecent)return {items,pages,headers:lastHeaders,metadata:lastMetadata,visited,partial:true};
+  if(nextUrl && keepRecent)return {items,pages,headers:lastHeaders,metadata:lastMetadata,visited,partial:true,pageLimitReached:true};
   if(nextUrl)throw new FubError('Follow Up Boss pagination stopped before the collection was complete',502,{pageLimit,pages,nextUrl,total:lastMetadata.total});
   return { items, pages, headers: lastHeaders, metadata: lastMetadata, visited };
 }

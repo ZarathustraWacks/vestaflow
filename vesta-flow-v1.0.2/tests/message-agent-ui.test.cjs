@@ -24,3 +24,21 @@ test('uncertain network response resumes the same request, with no second POST',
   await act(async()=>find('Resume generation').props.onClick());assert.deepEqual(calls,['POST','GET']);assert.equal(cache.size,0);
  }finally{if(tree)await act(async()=>tree.unmount());global.fetch=old;delete global.sessionStorage}
 });
+
+test('temporary status outage recovers with one paid POST and the same request ID',async()=>{
+ const old=global.fetch,requests=[];let id,tree;
+ global.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
+ global.fetch=async(url,init)=>{
+  requests.push(init?.method||'GET');
+  if(init?.method==='POST'){id=JSON.parse(init.body).id;return Response.json({id,status:'submitted'})}
+  assert.ok(url.includes(id));
+  if(requests.length===2)return new Response('',{status:503});
+  return Response.json({id,personId:'42',channel:'sms',status:'complete',result,sent:false});
+ };
+ try{
+  await act(async()=>{tree=create(React.createElement(Generate,{personId:'42',channel:'sms'}))});
+  await act(async()=>{tree.root.findAllByType('button').find(x=>x.children.includes('Generate message')).props.onClick();await new Promise(r=>setTimeout(r,1300))});
+  assert.deepEqual(requests,['POST','GET','GET']);
+  assert.ok(tree.root.findByProps({'aria-label':'Generated message'}));
+ }finally{global.fetch=old;await act(async()=>tree.unmount())}
+});

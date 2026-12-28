@@ -219,7 +219,7 @@ export async function refreshOperationalLead(id:string|number,users:NormalizedUs
 }
 // Detail collections are independently fallible. `ok:false` distinguishes an
 // unavailable connector from a genuine successful response containing no rows.
-async function safeCollection(path:string,detail=false){try{const r=detail?await contactHistoryPageSet(path):await paginate<any>(path,3,path.startsWith('/calls?'));return {ok:!r.partial,partial:!!r.partial,items:r.items,metadata:r.metadata,pages:r.pages,...(r.partial?{error:detail?'Only part of this history is available.':'Only recent calls are available.'}:{})};}catch(error){return {ok:false,items:[],error:error instanceof Error?error.message:'Unavailable'};}}
+async function safeCollection(path:string,detail=false){try{const r=detail?await contactHistoryPageSet(path):await paginate<any>(path,3,path.startsWith('/calls?'));return {ok:!r.partial,partial:!!r.partial,pageLimitReached:r.pageLimitReached===true,items:r.items,metadata:r.metadata,pages:r.pages,...(r.partial?{error:detail?'Only part of this history is available.':'Only recent calls are available.'}:{})};}catch(error){return {ok:false,items:[],error:error instanceof Error?error.message:'Unavailable'};}}
 const readFlowEvidence=async(personId:string)=>{
  const [notes,calls,textMessages]=await Promise.all([safeCollection(`/notes?personId=${personId}`),safeCollection(`/calls?personId=${personId}`),safeCollection(`/textMessages?personId=${personId}`)]);
  return {notes,calls,textMessages};

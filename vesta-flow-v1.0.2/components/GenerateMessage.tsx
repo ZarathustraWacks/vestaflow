@@ -11,20 +11,34 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
  useEffect(()=>{active.current=true;try{const saved=sessionStorage.getItem(storage);if(saved){const parsed=JSON.parse(saved);if(parsed.id&&(parsed.choiceVersion===choiceVersion||(!choices&&!parsed.choiceVersion))&&Date.now()-parsed.at<600000){request.current={id:parsed.id};setPending(parsed.id)}}}catch{}return()=>{active.current=false}},[storage]);
  const keep=(id:string)=>{setPending(id);try{sessionStorage.setItem(storage,JSON.stringify({id,choiceVersion,at:Date.now()}))}catch{}};
  const clear=()=>{setPending('');try{sessionStorage.removeItem(storage)}catch{}};
+ const [historyWarning,setHistoryWarning]=useState('');
  const run=async(resume=false)=>{
   if(running.current||disabled)return;running.current=true;setBusy(true);setError('');setNotice('');setReviewed(false);const startedScope=scope;
+  if(resume)setHistoryWarning('Resumed request. Check the latest FUB history and restrictions before use.');
   const valid=()=>active.current&&scopeRef.current===startedScope;
   try{
    let id=request.current?.id;
-   if(!resume){id=crypto.randomUUID();request.current={id};keep(id);setResult(null);
+   if(!resume){setHistoryWarning('');id=crypto.randomUUID();request.current={id};keep(id);setResult(null);
     const response=await fetch('/api/message-agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,requestedAt:new Date().toISOString(),personId,channel,pathId,outcomeId,instructions,choices,previousDraft:revise?(edited||previousDraft):''}),signal:AbortSignal.timeout(60000)});const data=await response.json();
     if(!valid())return;
+    if(data.historyWarning)setHistoryWarning(data.historyWarning);
     if(!response.ok){if(response.status<500||data.retryableRequest===false){clear();request.current=null}throw Error(data.error||data.detail||'Generation could not start.')}
    }
    if(!id)throw Error('No request to resume.');
+   let transient=0;
    for(let i=0;i<35;i++){
     if(!valid())return;
-    const response=await fetch('/api/message-agent?'+new URLSearchParams({id,personId}),{cache:'no-store',signal:AbortSignal.timeout(60000)});const data=await response.json();
+    let response:Response,data:any;
+    try{
+     response=await fetch('/api/message-agent?'+new URLSearchParams({id,personId}),{cache:'no-store',signal:AbortSignal.timeout(12000)});
+     if([502,503,504].includes(response.status))throw Error('Status temporarily unavailable.');
+     data=await response.json();
+    }catch{
+     if(!valid())return;
+     if(++transient>2)throw Error('Status unavailable. Resume this request to check for your draft.');
+     await new Promise(resolve=>setTimeout(resolve,1000*transient));
+     continue;
+    }
     if(!valid())return;
     if(response.status===404||response.status===410){clear();request.current=null;throw Error('This request is no longer available. Check the current conversation before generating again.')}
     if(!response.ok)throw Error(data.error||data.detail||'Status could not be checked. Resume this same request.');
@@ -50,6 +64,7 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
   <button disabled={busy||disabled||Boolean(pending)} onClick={()=>void run(false)}>{busy?'Generating message…':result?'Generate another message':'Generate message'}</button>
   {pending&&!busy&&<button disabled={disabled} onClick={()=>void run(true)}>Resume generation</button>}
   {pending&&!busy&&<small> This request is retained briefly so retries do not start another paid run.</small>}
+  {historyWarning&&<p role="status">{historyWarning}</p>}
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
   {result&&<div><p>{result.strategy}</p>
    {result.brief&&<section aria-label="Customer briefing"><strong>{result.brief.goal}</strong><p>{result.brief.why}</p>
@@ -62,7 +77,7 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
     {result.conversation.unavailableMessages>0&&<> · {result.conversation.unavailableMessages} unavailable or unverified</>}
    </p>}{result.warnings?.length>0&&<ul>{result.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul>}
    {result.status==='draft'?<><label>Generated message · editable<textarea aria-label="Generated message" rows={5} maxLength={channel==='sms'?600:1800} value={edited} disabled={busy} onChange={e=>{setEdited(e.target.value);setReviewed(false)}}/></label>{result.subject&&channel==='email'&&<p>Suggested subject: {result.subject}</p>}
-   <label><input type="checkbox" checked={reviewed} disabled={busy} onChange={e=>setReviewed(e.target.checked)}/> I reviewed the evidence, wording, recipient and channel permission.</label><button disabled={!reviewed||!edited.trim()||busy||disabled} onClick={()=>void use()}>{onUse?'Use this draft':'Copy reviewed message'}</button></>:<p><b>Review needed before drafting.</b></p>}
+   <label><input type="checkbox" checked={reviewed} disabled={busy} onChange={e=>setReviewed(e.target.checked)}/> I reviewed the evidence, wording, recipient and channel permission.{historyWarning?' I also checked earlier FUB records for restrictions.':''}</label><button disabled={!reviewed||!edited.trim()||busy||disabled} onClick={()=>void use()}>{onUse?'Use this draft':'Copy reviewed message'}</button></>:<p><b>Review needed before drafting.</b></p>}
    <details><summary>Evidence used · {new Date(result.evidenceAsOf).toLocaleString()}</summary>{result.evidence.map((e,i)=><blockquote key={i}>{e.quote}<small> — {e.speaker} · {e.kind||'evidence'} · {e.scope?.replaceAll('-',' ')} · {e.at?new Date(e.at).toLocaleString():'time unknown'}</small></blockquote>)}<p>Evidence may be incomplete. A draft is not proof of delivery or a completed action.</p></details>
   </div>}
  </section>;
