@@ -49,12 +49,18 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
   try{
    const params=new URLSearchParams();if(id!==undefined&&id!==null)params.set('brokerId',String(id));if(refreshLeadId)params.set('refreshLeadId',refreshLeadId);
    const query=params.toString()?`?${params.toString()}`:'';
+   const started=performance.now();
    const response=await fetch(`/api/flow${query}`,{cache:'no-store',credentials:'include',redirect:'manual',signal:controller.signal});
    if(sequence!==requestSequence.current)return;
    if(response.type==='opaqueredirect'||(response.status>=300&&response.status<400)||response.status===401){window.location.href='/api/auth/fub/start';return}
+   const headersAt=performance.now();
    const json=await response.json();if(sequence!==requestSequence.current)return;
    if(response.status===403&&/identity unavailable|authorization required/i.test(String(json.error||''))){window.location.href='/api/auth/fub/start';return}
    if(!response.ok||!json.ok)throw new Error(json.error||'Unable to load Vesta Flow');
+   if(new URLSearchParams(window.location.search).get('timing')==='1'&&json.diagnostics?.elapsedMs){
+    const t=json.diagnostics.elapsedMs;
+    json.timingLabel=`Flow timing ms — roster ${t.spine}, context ${t.context}, queue ${t.queue} (ranking ${t.rank}), headers ${Math.round(headersAt-started)}, download and parse ${Math.round(performance.now()-headersAt)}`;
+   }
    const reconciled=mergeConfirmedTasks(reconcileActionReceipts(json,actionReceipts.current.values()));
    setData(reconciled);setBrokerId(reconciled.brokerId??null);
    setSelectedLeadId(current=>reconciled.queue?.some((item:any)=>item.leadId===current)?current:(reconciled.queue?.[0]?.leadId??null));return reconciled;
@@ -134,6 +140,7 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
   <aside className="flowSidebar"><div className="flowBrand"><span>V</span><div><b>Vesta Flow</b><small>Broker Action Intelligence</small></div></div><nav><button className={view==='flow'?'active':''} onClick={()=>{setView('flow');loadFlow(brokerId)}}>My action flow</button>{process.env.NEXT_PUBLIC_VESTA_FLOW_PIP_ENABLED==='true'&&<button onClick={()=>{window.location.href=`/improvement-plan${brokerId?`?brokerId=${brokerId}`:''}`}}>My improvement plan</button>}<button className={view==='conversations'?'active':''} onClick={()=>setView('conversations')}>Conversation intelligence</button><button className={view==='tasks'?'active':''} onClick={()=>{setTaskView('tasks');setView('tasks');loadFlow(brokerId)}}>My tasks {data?.taskSummary?.overdue?<i>{data.taskSummary.overdue}</i>:null}</button><button className={view==='customers'?'active':''} onClick={()=>{setView('customers');setCustomerBrokerId(brokerId===null?'':String(brokerId));if(!data)loadFlow(brokerId)}}>Customers</button><button className={view==='my-list'?'active':''} onClick={()=>{setView('my-list');if(view==='customers'&&customerBrokerId&&Number(customerBrokerId)!==brokerId)void loadFlow(Number(customerBrokerId));else if(!data)void loadFlow(brokerId)}}>My List</button><button className={view==='appointments'?'active':''} onClick={()=>setView('appointments')}>Appointment messages</button><button className={view==='management'?'active':''} onClick={()=>setView('management')}>Management escalations {management?.exceptions?.length?<i>{management.exceptions.length}</i>:null}</button></nav><FlowAppearance brokerId={brokerId}/><div className="flowMode"><span className={data?.mode==='live'?'statusDot live':'statusDot'}></span><div><b>{data?.mode||'loading'} intelligence</b><small>Vesta Flow v1.2 · Shared governance</small></div></div></aside>
   <section className="flowContent"><header className="flowHeader"><div><p>VESTA BROKER WORKSPACE</p><h1>{title}</h1><span>Follow the next best action, record the outcome, and keep management informed.</span></div>{(view==='flow'||view==='my-list')&&<label className="brokerSelect">Acting as<select value={brokerId??''} disabled={loading||!data?.brokers?.length} onChange={event=>loadFlow(Number(event.target.value))}>{!data?.brokers?.length&&<option value="">No brokers resolved</option>}{data?.brokers?.map((broker:any)=><option key={broker.id} value={broker.id}>{broker.name} · {broker.leadCount} assigned</option>)}</select></label>}</header>
   {view==='conversations'&&<ConversationIntelligence brokerId={brokerId}/>}
+  {data?.timingLabel&&<small>{data.timingLabel}</small>}
   {view==='flow'&&data?.mode==='live'&&<div className="flowLiveStatus"><span className="statusDot live"></span><span>Live queue refreshes every 20 seconds; selected contact activity is rechecked directly in FUB.</span></div>}
   {data?.storage&&!data.storage.available&&<div className="flowError"><b>Actions temporarily read-only</b><span>{data.storage.message}</span></div>}
   {data?.storage&&data.storage.available&&!data.storage.durable&&<div className="storageWarning"><b>Demonstration storage</b><span>{data.storage.message}</span></div>}

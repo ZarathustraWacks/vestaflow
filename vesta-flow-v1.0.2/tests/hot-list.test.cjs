@@ -38,3 +38,12 @@ test('each Hot List row links to its own FUB contact in a new tab with or withou
  const base=(process.env.NEXT_PUBLIC_FUB_WEB_BASE_URL||'https://app.followupboss.com/2/people/view').replace(/\/+$/,'');
  assert.deepEqual(links,[base+'/456',base+'/123']);
 });
+
+test('partial rerank matches a full pass including ties, ownership changes and hot list',()=>{
+ const {updateFlowQueue}=require('../lib/flow/engine.ts');
+ const people=['a','b','c','d'].map(id=>lead(id,'Appointment Set'));
+ const before=buildFlowQueue(people,[],7);
+ assert.equal(before.length,4);
+ const after=[people[0],{...people[1],assignedUserId:9},{...people[2],name:'Changed'},people[3]];
+ assert.deepEqual(updateFlowQueue(before,after,new Map(after.slice(1,3).map(l=>[l.id,l])),[],7),buildFlowQueue(after,[],7));
+});

@@ -98,6 +98,23 @@ export function buildFlowQueue(leads:any[],events:FlowEvent[],brokerId:number|nu
  }
  for(const item of items){const attention=smartListAttention(item.lead);if(attention.available)item.rationale=[item.rationale,attention.reason].filter(Boolean).join(' ');}
  const now=Date.now();
+ return rankFlow(items,now);
+}
+
+export function updateFlowQueue(previous:FlowItem[],people:any[],changed:Map<string,any>,events:FlowEvent[],brokerId:number|null){
+ const replacements=buildFlowQueue([...changed.values()],events,brokerId);
+ const byId=new Map(previous.filter(item=>!changed.has(item.leadId)).map(item=>[item.leadId,item]));
+ for(const item of replacements)byId.set(item.leadId,item);
+ // Restore input order before the stable sort so ties retain their positions.
+ const items:FlowItem[]=[];
+ for(const lead of people){
+  const item=byId.get(String(lead.id));
+  if(item)items.push(item);
+ }
+ return rankFlow(items,Date.now());
+}
+
+function rankFlow(items:FlowItem[],now:number){
  const urgent=new Set(items.filter(item=>overdueHotAction(item.lead,now)));
  return items.sort((a,b)=>Number(urgent.has(b))-Number(urgent.has(a))||b.priorityScore-a.priorityScore||a.lead.governanceScore-b.lead.governanceScore).map((item,index)=>({...item,position:index+1}));
 }

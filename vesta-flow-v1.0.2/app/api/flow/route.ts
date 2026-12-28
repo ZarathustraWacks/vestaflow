@@ -10,7 +10,7 @@ import {flowRelationshipSignals} from '@/lib/flow/relationships';
 import { after,NextRequest,NextResponse } from 'next/server';
 import { getFlowSpine,refreshOperationalLead } from '@/lib/fub/service';
 import {flowActionSuppressed,flowEventIndex} from '@/lib/flow/engine';
-import { buildFlowQueue, latestOwnership } from '@/lib/flow/engine';
+import { buildFlowQueue, updateFlowQueue, latestOwnership } from '@/lib/flow/engine';
 import { discoverBrokers,initialFlowBrokerId } from '@/lib/flow/brokers';
 import { degradedFlowStorageStatus,flowStorageStatus } from '@/lib/flow/store';
 import type { FlowEvent } from '@/lib/flow/types';
@@ -62,6 +62,7 @@ export async function GET(request:NextRequest){
   // visible top candidates so broker-authored cadence notes reset the clock
   // without turning every Flow request into a full FUB crawl.
   let queue=buildFlowQueue(people,events,selectedBrokerId);
+  const ranked=performance.now();
   if(spine.mode==='live'&&queue.length){
    // The queue must render before optional note enrichment. A slow FUB notes
    // call must never consume the whole broker request budget.
@@ -72,7 +73,11 @@ export async function GET(request:NextRequest){
    ]);};
    after(async()=>{await Promise.allSettled(pending)});
    const refreshed=(await Promise.all(queue.slice(0,3).filter(item=>String(item.leadId)!==refreshedId).map(bounded))).filter(Boolean) as any[];
-   if(refreshed.length){const byId=new Map(refreshed.map(item=>[String(item.id),item]));people=attachSmartListEvidence(people.map((lead:any)=>byId.get(String(lead.id))||lead),smartLists.items);queue=buildFlowQueue(people,events,selectedBrokerId);}
+   if(refreshed.length){
+    const byId=new Map(attachSmartListEvidence(refreshed,smartLists.items).map(item=>[String(item.id),item]));
+    people=people.map((lead:any)=>byId.get(String(lead.id))||lead);
+    queue=updateFlowQueue(queue,people,byId,events,selectedBrokerId);
+   }
   }
   const leadById=new Map<string,any>(people.map((lead:any):[string,any]=>[String(lead.id),lead]));
   // The task list uses the same FUB/Render spine as cadence and Flow, giving
@@ -85,6 +90,6 @@ export async function GET(request:NextRequest){
   const unresolvedOwners=people.filter((lead:any)=>lead.assignedUserId!==null&&!spine.users.items.some((user:any)=>user.id===lead.assignedUserId)).length;
   const histories=flowEventIndex(events);
   const customers=people.filter(isOperationalLead).map((lead:any)=>({...((process.env.NEXT_PUBLIC_VESTA_NEXT_ACTION_PREVIEW==='true'||process.env.NEXT_PUBLIC_VESTA_NEXT_ACTION_OPERATIONAL==='true')?projectNextActionFacts(lead,histories.get(String(lead.id))?.[0]):{}),flowOwnerId:latestOwnership(lead,histories.get(String(lead.id))||[]).id,flowActionVersion:histories.get(String(lead.id))?.[0]?{id:histories.get(String(lead.id))![0].id,createdAt:histories.get(String(lead.id))![0].createdAt}:null,flowActionHeld:flowActionSuppressed(lead,histories.get(String(lead.id))||[]),decisionSnapshotId:lead.decisionSnapshotId,handRaiseAt:lead.handRaiseAt,overdueTaskCount:lead.overdueTaskCount,nextTaskAt:lead.nextTaskAt,cadenceStage:lead.cadenceStage,contactContext:lead.contactContext,relationship:flowRelationshipSignals(lead),id:lead.id,name:lead.name,stage:lead.stage,source:lead.source,leadLane:lead.leadLane,assignedUserId:lead.assignedUserId,assignedUserName:lead.assignedUserName,phones:lead.phones||[],emails:lead.emails||[],tags:lead.tags||[],cadenceLabel:lead.cadenceLabel,cadenceStatus:lead.cadenceStatus,cadenceDaysLate:lead.cadenceDaysLate,lastActivityAt:lead.lastActivityAt,lastCommunicationAt:lead.lastCommunicationAt,nextActionAt:lead.nextActionAt,nextActionSource:lead.nextActionSource,nextAppointmentAt:lead.nextAppointmentAt,governanceScore:lead.governanceScore,riskLevel:lead.riskLevel,decision:lead.decision,evidenceSummary:lead.evidenceSummary||null}));
-  return NextResponse.json({ok:true,smartListView:{status:smartLists.status,rows:buildSmartListRows(people,spine.tasks.items,smartLists.items,selectedBrokerId)},mode:spine.mode,dataState:spine.dataState,bulkScheduling:{enabled:spine.mode==='live'&&storage.available&&completionWritebackStatus(spine.mode).enabled},brokerId,brokers,queue,total:queue.length,tasks,taskSummary,customers,storage,writeback:completionWritebackStatus(spine.mode),policy:spine.policy,diagnostics:{elapsedMs:{spine:Math.round(spineReady-start),context:Math.round(enrichmentReady-spineReady),queue:Math.round(performance.now()-enrichmentReady)},smartListEvidence:smartLists.status,people:people.length,users:spine.users.items.length,brokers:brokers.length,ownersRecoveredFromLeads:brokers.filter(broker=>broker.source==='lead-owner').length,unresolvedOwners}});
+  return NextResponse.json({ok:true,smartListView:{status:smartLists.status,rows:buildSmartListRows(people,spine.tasks.items,smartLists.items,selectedBrokerId)},mode:spine.mode,dataState:spine.dataState,bulkScheduling:{enabled:spine.mode==='live'&&storage.available&&completionWritebackStatus(spine.mode).enabled},brokerId,brokers,queue,total:queue.length,tasks,taskSummary,customers,storage,writeback:completionWritebackStatus(spine.mode),policy:spine.policy,diagnostics:{elapsedMs:{rank:Math.round(ranked-enrichmentReady),spine:Math.round(spineReady-start),context:Math.round(enrichmentReady-spineReady),queue:Math.round(performance.now()-enrichmentReady)},smartListEvidence:smartLists.status,people:people.length,users:spine.users.items.length,brokers:brokers.length,ownersRecoveredFromLeads:brokers.filter(broker=>broker.source==='lead-owner').length,unresolvedOwners}});
  }catch(error){return NextResponse.json({ok:false,error:error instanceof Error?error.message:'Unable to build Vesta Flow queue.'},{status:500})}
 }
