@@ -42,3 +42,22 @@ test('temporary status outage recovers with one paid POST and the same request I
   assert.ok(tree.root.findByProps({'aria-label':'Generated message'}));
  }finally{global.fetch=old;await act(async()=>tree.unmount())}
 });
+
+test('missing history offers only planning text, never an approved draft or a send action',async()=>{
+ const old=global.fetch;
+ global.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
+ try{
+  for(const kind of ['history','timing','stop','review']){
+   let id,tree;
+   global.fetch=async(url,init)=>{
+    if(init?.method==='POST'){id=JSON.parse(init.body).id;return Response.json({id,status:'submitted'})}
+    return Response.json({id,personId:'42',status:'complete',sent:false,result:{...result,status:'hold',message:'',reviewPlan:{kind,next:'Check FUB',outline:'Planning text'}}});
+   };
+   await act(async()=>{tree=create(React.createElement(Generate,{personId:'42',channel:'sms'}))});
+   await act(async()=>{tree.root.findAllByType('button').find(x=>x.children.includes('Generate message')).props.onClick()});
+   assert.equal(tree.root.findAllByProps({'aria-label':'Planning draft only'}).length,['history','timing'].includes(kind)?1:0);
+   assert.equal(tree.root.findAllByProps({'aria-label':'Generated message'}).length,0);
+   await act(async()=>tree.unmount());
+  }
+ }finally{global.fetch=old}
+});

@@ -1,6 +1,6 @@
 'use client';
 import React,{useEffect,useRef,useState} from 'react';
-type Result={brief?:{goal:string;why:string;unknowns:string[];checks:string[];facts:{label:string;quote:string;at:string;speaker:string}[]};status:'draft'|'hold';message:string;subject:string;strategy:string;evidence:{id:string;quote:string;speaker:string;at:string;kind?:string;scope?:string}[];conversation?:{primary?:{contactAt:string;clockBasis:string}|null;recentMessages:number;unavailableMessages:number;archivePartial:boolean;evidenceOmitted:boolean};warnings:string[];evidenceAsOf:string;generatedAt:string;requiresReview:true;sent:false;version:string};
+type Result={reviewPlan?:{kind:'stop'|'timing'|'history'|'review';next:string;outline?:string};brief?:{goal:string;why:string;unknowns:string[];checks:string[];facts:{label:string;quote:string;at:string;speaker:string}[]};status:'draft'|'hold';message:string;subject:string;strategy:string;evidence:{id:string;quote:string;speaker:string;at:string;kind?:string;scope?:string}[];conversation?:{primary?:{contactAt:string;clockBasis:string}|null;recentMessages:number;unavailableMessages:number;archivePartial:boolean;evidenceOmitted:boolean};warnings:string[];evidenceAsOf:string;generatedAt:string;requiresReview:true;sent:false;version:string};
 type Props={choices?:unknown;personId:string;channel:'sms'|'email';pathId?:string;outcomeId?:string;previousDraft?:string;disabled?:boolean;onUse?:(result:Result,edited:string,requestId:string)=>Promise<void>|void};
 export default function GenerateMessage({choices,personId,channel,pathId='',outcomeId='',previousDraft='',disabled=false,onUse}:Props){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[instructions,setInstructions]=useState(''),[result,setResult]=useState<Result|null>(null),[edited,setEdited]=useState(''),[pending,setPending]=useState(''),[reviewed,setReviewed]=useState(false),[notice,setNotice]=useState('');
@@ -66,6 +66,14 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
   {pending&&!busy&&<small> This request is retained briefly so retries do not start another paid run.</small>}
   {historyWarning&&<p role="status">{historyWarning}</p>}
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {result?.status==='hold'&&result.reviewPlan&&<section role="status" aria-label="Review before outreach" style={{padding:12,border:'1px solid currentColor',borderRadius:8,marginTop:10}}>
+   <strong>{{stop:'Contact restriction',timing:'Wait before contacting',history:'Check missing history',review:'Review evidence'}[result.reviewPlan.kind]}</strong>
+   <p>{result.reviewPlan.next}</p>
+   {['history','timing'].includes(result.reviewPlan.kind)&&result.reviewPlan.outline&&<label>Planning draft only · Do not send
+    <textarea key={result.generatedAt} aria-label="Planning draft only" rows={3} defaultValue={result.reviewPlan.outline}/>
+    <small>Private scratch text. Edits are temporary and cannot be transferred to the outgoing message.</small>
+   </label>}
+  </section>}
   {result&&<div><p>{result.strategy}</p>
    {result.brief&&<section aria-label="Customer briefing"><strong>{result.brief.goal}</strong><p>{result.brief.why}</p>
     {result.brief.facts.map((f,i)=><blockquote key={i}><b>{f.label}</b> · {f.speaker} · {f.at?new Date(f.at).toLocaleDateString():'Date unknown'}<br/>{f.quote}</blockquote>)}
