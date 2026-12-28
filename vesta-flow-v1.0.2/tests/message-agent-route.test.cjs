@@ -14,10 +14,16 @@ test('broker choices reach the plan without overriding a recorded restriction',a
  assert.ok(!('choices' in calls[0].body));
 });
 test('tracking uses the server namespace only',async()=>{
- const prior=process.env.VESTA_FLOW_LEDGER_NAMESPACE;
+ const prior=process.env.VESTA_FLOW_LEDGER_NAMESPACE,environment=process.env.VERCEL_ENV;
  try{
+  process.env.VERCEL_ENV='production';
   process.env.VESTA_FLOW_LEDGER_NAMESPACE='server_space';
   await route.POST(req({flowSpace:'spoof'}));
   assert.equal(calls[0].body.policy.flowSpace,'server_space');
- }finally{if(prior===undefined)delete process.env.VESTA_FLOW_LEDGER_NAMESPACE;else process.env.VESTA_FLOW_LEDGER_NAMESPACE=prior}
+  process.env.VERCEL_ENV='preview';
+  await route.POST(req({flowSpace:'spoof'}));
+  assert.equal(calls[1].body.policy.flowSpace,undefined);
+ }finally{
+  if(environment===undefined)delete process.env.VERCEL_ENV;else process.env.VERCEL_ENV=environment;
+  if(prior===undefined)delete process.env.VESTA_FLOW_LEDGER_NAMESPACE;else process.env.VESTA_FLOW_LEDGER_NAMESPACE=prior}
 });
