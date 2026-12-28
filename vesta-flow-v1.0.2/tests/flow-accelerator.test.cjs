@@ -30,3 +30,15 @@ test('optional refresh failure never changes confirmed completion success',async
 test('completion keeps FUB confirmation and ledger before background refresh',()=>{const s=fs.readFileSync(path.join(root,'app/api/flow/actions/route.ts'),'utf8');assert.ok(s.indexOf('syncCompletionToFub({')<s.indexOf('await appendFlowEvent(event)'));assert.ok(s.indexOf('await appendFlowEvent(event)')<s.indexOf("after(()=>enqueueFlowContactRefresh"));assert.ok(s.includes('getFlowSpine({ownUserId:ownId,manager,brokerId:requestedBroker})'));assert.ok(s.includes('duplicatePrevented:true'));});
 
 test('initial broker selection matches the prepared assigned partition',()=>{const {initialFlowBrokerId}=require('../lib/flow/brokers.ts');assert.equal(initialFlowBrokerId([{id:1,leadCount:0},{id:7,leadCount:21132}]),7);assert.equal(initialFlowBrokerId([]),null);assert.equal(initialFlowBrokerId([{id:1,leadCount:0}]),1)});
+
+test('assigned publication shares concurrent reads only within one broker',async()=>{
+ configure();
+ const {assignedPublication}=require('../lib/render/flow-accelerator.ts');
+ let count=0;
+ global.fetch=async url=>{count++;return Response.json({people:{items:[{id:url.split('/').pop()}]}})};
+ const [a,b,c]=await Promise.all([assignedPublication(41),assignedPublication(41),assignedPublication(42)]);
+ assert.equal(count,2);
+ a.people.items.pop();
+ assert.equal(b.people.items[0].id,'41');
+ assert.equal(c.people.items[0].id,'42');
+});

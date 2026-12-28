@@ -30,3 +30,22 @@ export async function enqueueFlowContactRefresh(personId:string){
   return {queued:response.status===202};
  }catch{return {queued:false};}
 }
+
+// Share only the immutable assigned publication, never session or action state.
+const slices=new Map<number,{until:number,read:Promise<any>}>();
+export async function assignedPublication(id:number){
+ if(!Number.isSafeInteger(id)||id<=0)throw Error('Invalid broker');
+ const now=Date.now();
+ for(const [key,entry] of slices)if(entry.until<=now)slices.delete(key);
+ let entry=slices.get(id);
+ if(!entry){
+  const read=fetchFlowDelivery(`/v1/manager-delivery/assigned/${id}`).then(r=>r.json());
+  entry={until:now+17000,read};
+  if(slices.size<8)slices.set(id,entry);
+  const current=entry;
+  read.then(value=>{
+   current.until=Array.isArray(value?.people?.items)&&value.people.items.length?Date.now()+10000:0;
+  },()=>{if(slices.get(id)===current)slices.delete(id)});
+ }
+ return structuredClone(await entry.read);
+}

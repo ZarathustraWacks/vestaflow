@@ -1,5 +1,5 @@
 import {collectNextActionEvidence} from '@/lib/next-action/evidence';
-import {fetchFlowDelivery} from '@/lib/render/flow-accelerator';
+import {assignedPublication,fetchFlowDelivery} from '@/lib/render/flow-accelerator';
 /** Assemble normalized FUB collections into the auditable management spine. */
 import {unstable_cache} from 'next/cache';
 import { cached } from '@/lib/cache/memory';
@@ -118,9 +118,9 @@ async function getBrokerFlowSpine(ownUserId:number):Promise<any>{
  const c=getConfig();
  try{
   if(process.env.VESTA_FLOW_ACCELERATOR_URL||(c.renderLearningUrl&&c.renderLearningKey)){
-   const response=await fetchFlowDelivery(`/v1/manager-delivery/assigned/${encodeURIComponent(String(ownUserId))}`);
-   if(response.ok){
-    const manifest=await response.json(),users:NormalizedUser[]=(manifest.users?.items||[]).map((item:any)=>normalizeUser(item)).map((user:NormalizedUser)=>({...user,isRoutingManager:isRoutingManagerUser(user)})),userMap=new Map(users.map((x:NormalizedUser)=>[x.id,x]));
+   const manifest=await assignedPublication(ownUserId);
+   if(manifest){
+    const users:NormalizedUser[]=(manifest.users?.items||[]).map((item:any)=>normalizeUser(item)).map((user:NormalizedUser)=>({...user,isRoutingManager:isRoutingManagerUser(user)})),userMap=new Map(users.map((x:NormalizedUser)=>[x.id,x]));
     const tasks=(manifest.tasks?.items||[]).map((item:any)=>normalizeTask(item,userMap)),people=manifest.people?.items||[];
     // An indexed publication can be empty while its assignment index is
     // catching up or when the OAuth identity uses a different FUB user id.
