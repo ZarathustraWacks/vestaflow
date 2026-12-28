@@ -46,3 +46,10 @@
 @media(prefers-reduced-motion:reduce){.actionSwitch::before{transition:none}}
 .hotRoster .hotFub{display:inline-block;padding:5px 0;color:#116080;font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .hotRoster .hotFub:hover{color:#193d52}
+
+.flowPromises {padding:1rem 1.2rem;border:1px solid #b08b5166;border-left:4px solid #b08b51;border-radius:12px;margin:12px 0;overflow-wrap:anywhere}
+.flowPromises h2 {font-size:1.05rem;margin:0}
+.flowPromises article {border-top:1px solid #929ba744;padding:.8rem 0}
+.flowPromises p {font-size:.93rem;margin:.45rem 0;line-height:1.5}
+.flowPromises a,.flowPromises button {display:inline-block;color:inherit;margin:.25rem .65rem .25rem 0;font-weight:600}
+.flowPromises button {border:1px solid #929ba777;background:transparent;border-radius:8px;padding:.5rem .7rem;cursor:pointer}

@@ -11,6 +11,7 @@ import {confirmedActionReceipt,reconcileActionReceipts,mergeDailyProgress,type A
 import BulkSchedule from './BulkSchedule';
 import AppointmentMessages from './AppointmentMessages';
 import {parseMessagingHandoff} from '@/lib/appointment/handoff';
+import Commitments from './Commitments';
 import {HotList} from './HotList';
 import {messagingQueue} from '@/lib/appointment/priority';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
@@ -106,6 +107,7 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
   {loading&&!data?<div className="flowLoading">Building the intelligence-guided action queue…</div>:null}
   {view==='flow'&&!data&&!loading&&<section className="flowEmpty"><span>!</span><h2>The broker queue did not load</h2><p>Vesta could not confirm broker assignments or live intelligence, so it will not show a misleading caught-up result.</p><button onClick={()=>loadFlow(brokerId)}>Try connection again</button></section>}
   {view==='flow'&&data&&!data.brokers?.length&&<section className="flowEmpty"><span>!</span><h2>No brokers were resolved</h2><p>The spine loaded {data.diagnostics?.people??0} leads and {data.diagnostics?.users??0} users, but no active broker assignments were found. Check Follow Up Boss user access and assigned-user fields.</p><button onClick={()=>loadFlow()}>Refresh broker assignments</button></section>}
+  {data?.mode==='live'&&brokerId&&((view==='flow'&&!showHot)||(view==='tasks'&&taskView==='tasks'))&&<Commitments key={brokerId} broker={brokerId} tasks={view==='tasks'}/>}
   {view==='tasks'&&data&&<><div className="taskViewSwitch" role="tablist" aria-label="Task view"><button role="tab" aria-selected={taskView==='tasks'} id="my-tasks-tab" aria-controls="my-tasks-panel" onClick={()=>setTaskView('tasks')}>My Task View</button><button role="tab" aria-selected={taskView==='smartlists'} id="smartlists-tab" aria-controls="smartlists-panel" onClick={()=>setTaskView('smartlists')}>Smartlist View</button></div>{taskView==='tasks'?<div role="tabpanel" id="my-tasks-panel" aria-labelledby="my-tasks-tab"><TaskWorkspace tasks={data.tasks||[]} summary={data.taskSummary||{total:0,overdue:0,dueToday:0}} search={taskSearch} setSearch={setTaskSearch} sort={taskSort} setSort={setTaskSort}/></div>:<div role="tabpanel" id="smartlists-panel" aria-labelledby="smartlists-tab"><SmartListWorkspace key={brokerId??'none'} rows={data.smartListView?.rows||[]} status={data.smartListView?.status||'unavailable'} brokerName={currentBroker?.name||'Your'} onRefresh={()=>loadFlow(brokerId,null,true)} loadContact={loadAppointmentContact}/></div>}</>}
   {view==='my-list'&&<MyListWorkspace key={brokerId??'unresolved'} customers={data?.customers||[]} brokerId={brokerId} brokerName={currentBroker?.name||''} list={myList}/>}
   {view==='customers'&&myList.error&&<div className="flowError"><b>My List unavailable</b><span>{myList.error}</span><button onClick={()=>void myList.refresh()}>Try again</button></div>}
