@@ -8,6 +8,40 @@ type Example={id:string;person:string;broker:number;original:string;flow:string[
 type Report={groups:Group[];proposals:Proposal[];states:Counts;examples:Example[];truncated:boolean;workerConfigured:boolean};
 const endpoint='/api/flow/message-improvements?mode=';
 function description(g?:Group){if(!g)return 'Earlier approach';return Object.values(g.strategy).filter(Boolean).join(' · ')}
+type TrialResult={state:string;decision?:string;body?:string;subject?:string;review?:string;warnings?:string[]};
+function Trial({proposal,request}:{proposal:Proposal;request:string}){
+ const [result,setResult]=useState<TrialResult>(),[busy,setBusy]=useState(false);
+ const [error,setError]=useState(false);
+ async function run(poll:boolean){
+  const {scope,category,revision}=proposal;
+  setError(false);setBusy(true);
+  try{
+   const response=await fetch(endpoint+'trial',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({scope,category,revision,request,poll})});
+   if(!response.ok)throw Error();
+   const receipt=await response.json();
+   if(!receipt.ok)throw Error();
+   setResult(receipt);
+  }catch{setError(true)}finally{setBusy(false)}
+ }
+ const pending=result?.state==='submitted'||result?.state==='creating';
+ useEffect(()=>{
+  if(!pending||busy||error)return;
+  const timer=setTimeout(()=>void run(true),3500);
+  return ()=>clearTimeout(timer);
+ },[result,busy,error,pending]);
+ return <div>
+  {!result&&<><p>Try the proposed instruction using saved citations and the plan. The full conversation may be unavailable. Each trial uses up to two paid sessions with a combined $0.10 budget. Nothing is sent or published.</p>
+  <button type="button" disabled={busy} onClick={()=>void run(false)}>Test proposed wording · $0.10 budget</button></>}
+  {error&&<p role="alert">Trial unavailable. Check this example and try again. {pending&&<button type="button" onClick={()=>void run(true)}>Resume trial</button>}</p>}
+  {pending&&!error&&<p role="status">Checking the proposed wording…</p>}
+  {result?.state==='error'&&<p role="alert">Trial stopped. No wording was approved.</p>}
+  {result?.state==='complete'&&<><strong>Trial · {result.review||result.decision}</strong>
+   {result.subject&&<p>{result.subject}</p>}<p>{result.body||'Held for review'}</p>
+   {result.warnings?.map((w,i)=><p key={i}>{w}</p>)}
+   <small>Compare with the saved draft and sent wording above. Wording can vary between runs.</small></>}
+ </div>
+}
 export default function Tracking(){
  const [data,setData]=useState<Report>(),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  async function load(change?:Proposal){
@@ -45,7 +79,7 @@ export default function Tracking(){
     <p>Scope {p.scope} · {p.category} · {p.contacts} customers · revision {p.revision}</p><p>{p.instruction}</p>
     {!!p.comparisons?.length&&<details><summary>Compare saved corrections before deciding</summary>
      {p.comparisons.map(c=><article key={c.request}><strong>Customer {c.person} · prompt {c.prompt}</strong>
-     <p>Draft · {c.before}</p><p>Sent · {c.after}</p></article>)}
+     <p>Draft · {c.before}</p><p>Sent · {c.after}</p>{!p.enabled&&<Trial key={c.request+p.revision} proposal={p} request={c.request}/>}</article>)}
      <p>Only the instruction above is reused. The examples stay out of other customers’ prompts.</p></details>}
     <button type="button" disabled={busy} onClick={()=>void load(p)}>{p.enabled?'Remove from future drafts':'Approve for future drafts'}</button>
    </article>)}

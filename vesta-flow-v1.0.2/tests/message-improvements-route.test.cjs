@@ -17,3 +17,18 @@ test('prompt access is manager-only and decisions whitelist trusted fields',asyn
  assert.equal(calls[1].path,'/message-improvements/refinement');
  assert.deepEqual(calls[1].body,{...input,actorUserId:7});
 });
+test('only managers can request trials and only server-scoped fields reach the service',async()=>{
+ const prior=process.env.VERCEL_ENV;
+ try{
+  process.env.VERCEL_ENV='production';
+  const q='?mode=trial',input={revision:1,scope:'01234567890123456789',request:'12345678-1234-1234-1234-123456789012',category:'tone',poll:false};
+  assert.equal((await route.POST(req(q,input))).status,403);
+  manager=true;
+  assert.equal((await route.POST(req(q,input,'https://other.test'))).status,403);
+  process.env.VERCEL_ENV='preview';
+  assert.equal((await route.POST(req(q,input))).status,403);
+  process.env.VERCEL_ENV='production';
+  assert.equal((await route.POST(req(q,{...input,actorUserId:888,customer:'other',prompt:'unapproved'}))).status,200);
+  assert.deepEqual(calls,[{path:'/message-improvements/trial',body:{...input,actorUserId:7}}]);
+ }finally{if(prior===undefined)delete process.env.VERCEL_ENV;else process.env.VERCEL_ENV=prior}
+});

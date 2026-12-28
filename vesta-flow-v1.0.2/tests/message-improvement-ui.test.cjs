@@ -36,3 +36,20 @@ test('tracking panel shows the observed edit and supports reversible scoped prom
   assert.deepEqual(changes.map(x=>[x.revision,x.enabled]),[[0,true],[1,false]]);
  }finally{global.fetch=old;await act(async()=>tree?.unmount())}
 });
+test('viewing a comparison never starts a trial or publishes a change',async()=>{
+ const Tracking=require('../app/message-review/Tracking.tsx').default;
+ const proposal={comparisons:[{request:'req',person:'1',before:'before',after:'sent'}],scope:'x',category:'tone',instruction:'Plain wording',contacts:3,revision:1,enabled:false};
+ const data={states:{matched:3},groups:[],proposals:[proposal],examples:[],workerConfigured:true};
+ const old=global.fetch,posts=[];let tree;
+ global.fetch=async(url,init)=>{
+  if(init.method==='POST'){posts.push([url,JSON.parse(init.body)]);return {ok:true,json:async()=>({ok:true,state:'complete',decision:'draft',review:'pass',body:'Trial wording'})}}
+  return {ok:true,json:async()=>data}
+ };
+ try{
+  await act(async()=>{tree=create(React.createElement(Tracking))});
+  assert.equal(posts.length,0);
+  await act(async()=>tree.root.findAllByType('button').find(x=>x.children.join('').startsWith('Test proposed')).props.onClick());
+  assert.equal(posts.length,1);assert.match(posts[0][0],/mode=trial/);assert.equal(posts[0][1].poll,false);
+  assert.match(JSON.stringify(tree.toJSON()),/Trial wording/);
+ }finally{global.fetch=old;await act(async()=>tree?.unmount())}
+});
