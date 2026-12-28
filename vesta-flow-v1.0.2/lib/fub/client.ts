@@ -34,6 +34,7 @@ function resolveFubUrl(pathOrUrl: string): string {
 export async function fubRequest<T>(pathOrUrl: string, init: RequestInit = {}, attempt = 0): Promise<FubResponse<T>> {
   const url = resolveFubUrl(pathOrUrl);
   const method = String(init.method || 'GET').toUpperCase();
+  init.signal?.throwIfAborted();
   const retrySafe = method === 'GET' || method === 'HEAD';
   let response: Response;
   try {
@@ -44,7 +45,7 @@ export async function fubRequest<T>(pathOrUrl: string, init: RequestInit = {}, a
       cache: 'no-store',
     });
   } catch (error) {
-    if (retrySafe && attempt < 3) {
+    if (retrySafe && !init.signal?.aborted && attempt < 3) {
       await sleep(500 * 2 ** attempt);
       return fubRequest<T>(pathOrUrl, init, attempt + 1);
     }
@@ -63,6 +64,7 @@ export async function fubRequest<T>(pathOrUrl: string, init: RequestInit = {}, a
   const retryAfter = Number(response.headers.get('retry-after') ?? 0);
   if (retrySafe && (response.status === 429 || response.status >= 500) && attempt < 3) {
     const delay = retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** attempt + Math.floor(Math.random() * 200);
+    if (init.signal && delay>2500) throw new FubError('Follow Up Boss is busy. Wait before retrying.',response.status);
     await sleep(delay);
     return fubRequest<T>(pathOrUrl, init, attempt + 1);
   }
@@ -100,10 +102,13 @@ export async function paginate<T>(
   let lastHeaders: Record<string, string> = {};
   let lastMetadata: Metadata = {};
 
+  // One deadline across all contact pages and retries, not 15 seconds per attempt.
+  const signal=/^\/(notes|textMessages|calls|appointments|tasks|events)\?personId=\d+$/.test(initialPath)
+    ? AbortSignal.timeout(keepRecent?12000:8000) : undefined;
   while (nextUrl && pages < pageLimit) {
     if (seen.has(nextUrl)) throw new FubError('Follow Up Boss returned a pagination loop', 502, { nextUrl });
     seen.add(nextUrl); visited.push(nextUrl);
-    const response = await fubRequest<PaginatedPayload<T>>(nextUrl).catch(error=>{
+    const response = await fubRequest<PaginatedPayload<T>>(nextUrl,{signal}).catch(error=>{
       if(keepRecent && pages>0 && items.length)return null;
       throw error;
     });

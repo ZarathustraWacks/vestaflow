@@ -11,9 +11,10 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
  useEffect(()=>{active.current=true;try{const saved=sessionStorage.getItem(storage);if(saved){const parsed=JSON.parse(saved);if(parsed.id&&(parsed.choiceVersion===choiceVersion||(!choices&&!parsed.choiceVersion))&&Date.now()-parsed.at<600000){request.current={id:parsed.id};setPending(parsed.id)}}}catch{}return()=>{active.current=false}},[storage]);
  const keep=(id:string)=>{setPending(id);try{sessionStorage.setItem(storage,JSON.stringify({id,choiceVersion,at:Date.now()}))}catch{}};
  const clear=()=>{setPending('');try{sessionStorage.removeItem(storage)}catch{}};
+ const [phase,setPhase]=useState('');
  const [historyWarning,setHistoryWarning]=useState('');
  const run=async(resume=false)=>{
-  if(running.current||disabled)return;running.current=true;setBusy(true);setError('');setNotice('');setReviewed(false);const startedScope=scope;
+  if(running.current||disabled)return;running.current=true;setBusy(true);setPhase(resume?'Reconnecting to your draft…':'Checking contact history…');setError('');setNotice('');setReviewed(false);const startedScope=scope;
   if(resume)setHistoryWarning('Resumed request. Check the latest FUB history and restrictions before use.');
   const valid=()=>active.current&&scopeRef.current===startedScope;
   try{
@@ -25,8 +26,10 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
     if(!response.ok){if(response.status<500||data.retryableRequest===false){clear();request.current=null}throw Error(data.error||data.detail||'Generation could not start.')}
    }
    if(!id)throw Error('No request to resume.');
+   const until=Date.now()+120000;
    let transient=0;
-   for(let i=0;i<35;i++){
+   setPhase('Checking draft progress…');
+   for(let i=0;i<60&&Date.now()<until;i++){
     if(!valid())return;
     let response:Response,data:any;
     try{
@@ -35,7 +38,7 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
      data=await response.json();
     }catch{
      if(!valid())return;
-     if(++transient>2)throw Error('Status unavailable. Resume this request to check for your draft.');
+     setPhase('Reconnecting to the same draft…');if(++transient>2)throw Error('Status unavailable. Resume this request to check for your draft.');
      await new Promise(resolve=>setTimeout(resolve,1000*transient));
      continue;
     }
@@ -43,12 +46,15 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
     if(response.status===404||response.status===410){clear();request.current=null;throw Error('This request is no longer available. Check the current conversation before generating again.')}
     if(!response.ok)throw Error(data.error||data.detail||'Status could not be checked. Resume this same request.');
     if(data.id!==id||data.personId!==personId||(data.channel&&data.channel!==channel)||data.sent!==false)throw Error('Generation receipt did not match this contact.');
+    transient=0;
+    const stage=data.phase||data.status;
+    setPhase(stage==='preparing'?'Reading messages and call evidence…':stage==='reviewing'?'Checking the draft against the conversation…':stage==='creating'?'Starting the writer…':'Writing your draft…');
     if(data.status==='error'){clear();request.current=null;throw Error(data.error||'Generation stopped. No message was sent.')}
     if(data.status==='complete'){
      if(!valid())return;const r=data.result;if(!r||r.requiresReview!==true||r.sent!==false||!['draft','hold'].includes(r.status))throw Error('Draft needs verification.');
      setResult(r);setEdited(r.message);clear();setNotice(r.status==='hold'?'Review the evidence before drafting. Nothing has been sent.':'Draft ready for your review. Nothing has been sent.');return;
     }
-    await new Promise(resolve=>setTimeout(resolve,2000));
+    await new Promise(resolve=>setTimeout(resolve,i<6?2000:4000));
    }
    throw Error('Still preparing. Resume this request without paying for another generation.');
   }catch(e){if(valid())setError(e instanceof Error?e.message:'Generation is unavailable.')}finally{running.current=false;if(valid())setBusy(false)}
@@ -61,7 +67,7 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
   <p><b>Generate from current evidence</b><br/><small>Runs only when you ask. Uses available conversation evidence and your selected approach.</small></p>
   <label>Adjust the approach (optional)<textarea aria-label="Message generation instructions" value={instructions} maxLength={1000} rows={2} disabled={busy} onChange={e=>setInstructions(e.target.value)} placeholder="For example: warmer, shorter, focus on their latest question"/></label>
   {(previousDraft||edited)&&<button type="button" aria-pressed={revise} disabled={busy||Boolean(pending)} onClick={()=>setRevise(!revise)}>{revise?'Revising existing wording · switch to fresh draft':'Start fresh · use existing wording instead'}</button>}
-  <button disabled={busy||disabled||Boolean(pending)} onClick={()=>void run(false)}>{busy?'Generating message…':result?'Generate another message':'Generate message'}</button>
+  <button disabled={busy||disabled||Boolean(pending)} onClick={()=>void run(false)}>{busy?(phase||'Generating message…'):result?'Generate another message':'Generate message'}</button>
   {pending&&!busy&&<button disabled={disabled} onClick={()=>void run(true)}>Resume generation</button>}
   {pending&&!busy&&<small> This request is retained briefly so retries do not start another paid run.</small>}
   {historyWarning&&<p role="status">{historyWarning}</p>}

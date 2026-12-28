@@ -12,7 +12,7 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
  const session=getFubSession(request);if(!session)return NextResponse.json({ok:false,error:'FUB authorization required.'},{status:401});
  try{const {id}=await params;if(!/^\d+$/.test(id))return NextResponse.json({ok:false,error:'Invalid contact.'},{status:400});
   if(shouldUseDemo()){const spine=await getFlowSpine(),lead=spine.people.items.find((item:any)=>String(item.id)===id);if(!lead)return NextResponse.json({ok:false,error:'Lead not found.'},{status:404});if(!isFubManager(session)&&lead.assignedUserId!==sessionUserId(session))return NextResponse.json({ok:false,error:'This contact is assigned to another broker.'},{status:403});return NextResponse.json(await withCompositionEvidence(await getLeadIntelligence(id)));}
-  const person=(await fubRequest<any>('/people/'+id)).data;
+  const person=(await fubRequest<any>('/people/'+id,{signal:AbortSignal.timeout(5000)})).data;
   if(!isFubManager(session)&&Number(person.assignedUserId)!==sessionUserId(session))return NextResponse.json({ok:false,error:'This contact is assigned to another broker.'},{status:403});
   const sources=loadCompositionSources(id);
   const rules=ledger<any>('/message-improvements/rules').catch(()=>null);

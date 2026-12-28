@@ -35,7 +35,7 @@ export async function POST(request:NextRequest){
  }catch{return json(submitted?{error:'Check the existing generation request before retrying.'}:{error:'Current contact evidence could not be verified. Check FUB and retry.',retryableRequest:false},503)}
 }
 export async function GET(request:NextRequest){const user=actor(request);if(!user)return json({error:'FUB authorization required.'},401);const id=request.nextUrl.searchParams.get('id')||'',personId=request.nextUrl.searchParams.get('personId')||'';if(!/^[a-f0-9-]{36}$/.test(id)||!(/^[1-9]\d{0,19}$/).test(personId))return json({error:'Invalid request.'},400);
- try{const p=(await fubRequest<any>('/people/'+personId)).data;if(String(p.id)!==personId||!user.manager&&Number(p.assignedUserId)!==Number(user.actor.slice(4)))return json({error:'Current ownership changed.'},403);
+ try{const p=(await fubRequest<any>('/people/'+personId,{signal:AbortSignal.timeout(5000)})).data;if(String(p.id)!==personId||!user.manager&&Number(p.assignedUserId)!==Number(user.actor.slice(4)))return json({error:'Current ownership changed.'},403);
  const result=await messageService('/'+id+'?actor='+encodeURIComponent(user.actor));const data=await result.json();if(data.personId&&data.personId!==personId)return json({error:'Request does not belong to this contact.'},403);
  if(p.doNotContact||(data.channel==='sms'?p.doNotText:p.doNotEmail))return json({error:'Contact permission changed. Review in FUB.'},409);return json(data,result.status);
  }catch{return json({error:'Current contact access could not be verified.'},503)}

@@ -3,7 +3,7 @@ export const json=(value:any,status=200)=>NextResponse.json(value,{status,header
 export async function messageService(path:string,body?:unknown){
  const base=(process.env.VESTA_LEARNING_API_URL||process.env.VESTA_RENDER_LEARNING_API_URL||'').replace(/\/$/,''),key=process.env.VESTA_LEARNING_API_KEY||process.env.VESTA_RENDER_LEARNING_API_KEY;
  if(base!=='https://vesta-learn-api.onrender.com'||!key)return json({retryableRequest:false,error:'Message generation is not configured. You can still edit existing drafts.'},503);
- try{const response=await fetch(base+'/v1/message-agent/requests'+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(55000)});const data=await response.json();return json(data,response.status)}catch{return json({error:'The generation receipt could not be checked. Resume this request; do not start another.'},503)}
+ try{const response=await fetch(base+'/v1/message-agent/requests'+path,{method:body===undefined?'GET':'POST',headers:{Prefer:'respond-async',Authorization:'Bearer '+key,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(55000)});const data=await response.json();return json(data,response.status)}catch{return json({error:'The generation receipt could not be checked. Resume this request; do not start another.'},503)}
 }
 export async function input(request:NextRequest){
  const text=await request.text();if(text.length>16000)throw Error('Request too large.');const body=JSON.parse(text);
