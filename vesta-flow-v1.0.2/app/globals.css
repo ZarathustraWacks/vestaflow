@@ -53,3 +53,7 @@
 .flowPromises p {font-size:.93rem;margin:.45rem 0;line-height:1.5}
 .flowPromises a,.flowPromises button {display:inline-block;color:inherit;margin:.25rem .65rem .25rem 0;font-weight:600}
 .flowPromises button {border:1px solid #929ba777;background:transparent;border-radius:8px;padding:.5rem .7rem;cursor:pointer}
+
+.flowSidebar{overflow-y:auto}
+.flowAdminLabel{margin:20px 0 6px;padding:16px 14px 0;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent);font-size:13px;letter-spacing:.08em;font-weight:700;color:inherit}
+@media(max-width:760px){.flowAdminLabel{margin-top:10px;padding-top:10px}.flowSidebar nav button{white-space:nowrap;flex-shrink:0}}
