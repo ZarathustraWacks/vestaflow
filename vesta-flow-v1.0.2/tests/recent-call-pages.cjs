@@ -20,3 +20,19 @@ test('recent calls survive a page cap or failed continuation and stay marked inc
  assert.equal(full.items.length,2);
  assert.ok(!full.partial);
 });
+
+test('selected contact reads text history beyond page three without losing the first pages',async()=>{
+ const pages=Array.from({length:5},(_,i)=>({textMessages:[{id:i}],_metadata:i===4?{}:{next:'token'+i}}));
+ const result=await client(pages).contactHistoryPageSet('/textMessages?personId=125471');
+ assert.deepEqual(result.items.map(row=>row.id),[0,1,2,3,4]);
+ assert.ok(!result.partial);
+});
+test('extended contact reads retain incomplete evidence and never expand to account scope',async()=>{
+ const data=Array.from({length:13},(_,i)=>({textMessages:[{id:i}],_metadata:{next:'t'+i}}));
+ const api=client(data);
+ assert.throws(()=>api.contactHistoryPageSet('/textMessages'));
+ const result=await api.contactHistoryPageSet('/textMessages?personId=42');
+ assert.equal(result.partial,true);
+ assert.equal(result.items.length,12);
+ assert.equal(data.length,1);
+});

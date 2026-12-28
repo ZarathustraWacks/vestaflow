@@ -201,7 +201,7 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
   </section>
   {actionMode&&actionTarget&&<ActionDialog mode={actionMode} lead={actionTarget.lead} form={form} setForm={setForm} close={()=>{if(!submission.current){setActionMode(null);setActionTarget(null)}}} submit={submitAction} loading={loading}/>}
   {suggestion&&<MessageWindow close={()=>setSuggestion(null)}>
-   {suggestion.eligible&&suggestion.owner===brokerId?<AppointmentMessages key={suggestion.owner+':'+suggestion.id} contacts={suggested?[suggested]:[]} initialLeadId={suggestion.id} scope={`flow:${brokerId}`} brokerId={brokerId} loadContact={loadAppointmentContact} onReturnToFlow={recordOutcome}/>:<p role="status">This customer is outside the current broker’s eligible messaging queue. Check the assignment, contact restrictions and next due date in FUB.</p>}
+   {suggestion.eligible&&suggestion.owner===brokerId?<AppointmentMessages compact key={suggestion.owner+':'+suggestion.id} contacts={suggested?[suggested]:[]} initialLeadId={suggestion.id} scope={`flow:${brokerId}`} brokerId={brokerId} loadContact={loadAppointmentContact} onReturnToFlow={recordOutcome}/>:<p role="status">This customer is outside the current broker’s eligible messaging queue. Check the assignment, contact restrictions and next due date in FUB.</p>}
   </MessageWindow>}
  </main></SuggestContext.Provider>
 }

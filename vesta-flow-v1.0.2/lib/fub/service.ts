@@ -1,3 +1,4 @@
+import {contactHistoryPageSet} from './client';
 import {collectNextActionEvidence} from '@/lib/next-action/evidence';
 import {assignedPublication,fetchFlowDelivery} from '@/lib/render/flow-accelerator';
 /** Assemble normalized FUB collections into the auditable management spine. */
@@ -218,7 +219,7 @@ export async function refreshOperationalLead(id:string|number,users:NormalizedUs
 }
 // Detail collections are independently fallible. `ok:false` distinguishes an
 // unavailable connector from a genuine successful response containing no rows.
-async function safeCollection(path:string){try{const r=await paginate<any>(path,3,path.startsWith('/calls?'));return {ok:!r.partial,partial:!!r.partial,items:r.items,metadata:r.metadata,pages:r.pages,...(r.partial?{error:'Only recent calls are available.'}:{})};}catch(error){return {ok:false,items:[],error:error instanceof Error?error.message:'Unavailable'};}}
+async function safeCollection(path:string,detail=false){try{const r=detail?await contactHistoryPageSet(path):await paginate<any>(path,3,path.startsWith('/calls?'));return {ok:!r.partial,partial:!!r.partial,items:r.items,metadata:r.metadata,pages:r.pages,...(r.partial?{error:detail?'Only part of this history is available.':'Only recent calls are available.'}:{})};}catch(error){return {ok:false,items:[],error:error instanceof Error?error.message:'Unavailable'};}}
 const readFlowEvidence=async(personId:string)=>{
  const [notes,calls,textMessages]=await Promise.all([safeCollection(`/notes?personId=${personId}`),safeCollection(`/calls?personId=${personId}`),safeCollection(`/textMessages?personId=${personId}`)]);
  return {notes,calls,textMessages};
@@ -229,7 +230,7 @@ export async function getLeadIntelligence(id:string,scope?:{person:any;users:Nor
  const spine:any=scope?{mode:'live',people:{items:[scopedLead]},users:{items:scope.users},tasks:{items:[]}}:await getFlowSpine();const lead=spine.people.items.find((x:any)=>String(x.id)===String(id));if(!lead)throw new Error('Lead not found');
  const leadTasks=spine.tasks.items.filter((x:any)=>String(x.personId)===String(id));
  if(spine.mode==='demo'){const collections={calls:[{id:1,created:new Date(Date.now()-2*86400000).toISOString(),type:'Outbound call',outcome:'Voicemail'}],textMessages:[{id:2,created:new Date(Date.now()-86400000).toISOString(),type:'Text',message:'Following up on your home search.'}],events:[{id:3,created:new Date().toISOString(),type:'Viewed property',description:'Viewed 3 West Loop listings'}],notes:[],appointments:[]};return {ok:true,mode:'demo',lead,tasks:leadTasks,collections,timeline:buildTimeline(lead,leadTasks,collections),appointmentAudit:auditAppointments(collections.appointments),listingProcess:listingProcess(lead.raw),decisionSnapshot:decisionSnapshot(lead)};}
- const personId=encodeURIComponent(id);const [person,allTasks,calls,textMessages,events,notes,appointments]=await Promise.all([scope?Promise.resolve({data:scope.person}):fubRequest<any>(`/people/${personId}`),safeCollection(`/tasks?personId=${personId}`),safeCollection(`/calls?personId=${personId}`),safeCollection(`/textMessages?personId=${personId}`),safeCollection(`/events?personId=${personId}`),safeCollection(`/notes?personId=${personId}`),safeCollection(`/appointments?personId=${personId}`)]);
+ const personId=encodeURIComponent(id);const [person,allTasks,calls,textMessages,events,notes,appointments]=await Promise.all([scope?Promise.resolve({data:scope.person}):fubRequest<any>(`/people/${personId}`),safeCollection(`/tasks?personId=${personId}`),safeCollection(`/calls?personId=${personId}`,true),safeCollection(`/textMessages?personId=${personId}`,true),safeCollection(`/events?personId=${personId}`),safeCollection(`/notes?personId=${personId}`,true),safeCollection(`/appointments?personId=${personId}`,true)]);
  const userMap=new Map<number,NormalizedUser>(spine.users.items.map((x:any)=>[x.id,x]));const detailTasks=allTasks.ok?allTasks.items.map((x:any)=>normalizeTask(x,userMap)):leadTasks;
  const normalizedPerson=normalizePersonBase(person.data,userMap);
  const handRaiseAt=latestHandRaiseAt(newestCommunicationDate(normalizedPerson.handRaiseAt,lead.handRaiseAt),events.items||[]);

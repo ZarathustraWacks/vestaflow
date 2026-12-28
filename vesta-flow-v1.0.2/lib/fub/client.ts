@@ -131,3 +131,10 @@ export async function paginate<T>(
   if(nextUrl)throw new FubError('Follow Up Boss pagination stopped before the collection was complete',502,{pageLimit,pages,nextUrl,total:lastMetadata.total});
   return { items, pages, headers: lastHeaders, metadata: lastMetadata, visited };
 }
+
+// Only an explicitly opened contact gets the extended history budget.
+// Never treat an interrupted continuation as a complete history.
+export function contactHistoryPageSet(path:string){
+ if(!/^\/(calls|notes|textMessages|appointments)\?personId=\d+$/.test(path))throw Error('Expected one contact history source');
+ return paginate<any>(path,12,true);
+}
