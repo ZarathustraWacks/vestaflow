@@ -206,7 +206,7 @@ export async function refreshOperationalLead(id:string|number,users:NormalizedUs
  const freshTasks=taskPage.items.map(item=>normalizeTask(item,userMap));
  const base=normalizePersonBase(response.data,userMap);
  const prior=contextLead?.nextActionEvidence;
- const nextEvidence=collections.calls.ok||collections.calls.items.length>0?collectNextActionEvidence({...response.data,vestaNextActionEvidence:prior},[],collections.calls.items,Date.now(),true):prior;
+ const nextEvidence=collections.calls.ok||collections.calls.items.length>0?collectNextActionEvidence({...response.data,vestaNextActionEvidence:prior},[],collections.calls.items,Date.now(),collections.calls.ok):prior;
  base.handRaiseAt=newestCommunicationDate(base.handRaiseAt,contextLead?.handRaiseAt,nextEvidence?.inquiry?.at);base.nextActionEvidence=nextEvidence;
  const withNote=applyBrokerCadenceNote(base,collections.notes.items||[]);
  const evidence=applyFlowEvidence(withNote,{notes:collections.notes.items,calls:collections.calls.items,textMessages:collections.textMessages.items});
