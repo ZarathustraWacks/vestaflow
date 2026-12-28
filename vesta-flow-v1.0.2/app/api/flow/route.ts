@@ -1,3 +1,5 @@
+import {mergeRecent} from '@/lib/recent-attempts';
+import {recentAttempts} from '@/lib/render/read-attempts';
 import {projectNextActionFacts} from '@/lib/next-action/engine';
 import {buildSmartListRows} from '@/lib/flow/smart-list-view';
 import {listFlowQueueEvents} from '@/lib/flow/queue-history';
@@ -24,6 +26,7 @@ export async function GET(request:NextRequest){
   // spine remains the transparent fallback inside getFlowSpine, but the
   // normal request must not rebuild tens of thousands of contacts.
   const requested=request.nextUrl.searchParams.get('brokerId'),requestedId=requested!==null&&requested!==''?Number(requested):null;
+  const attempts=recentAttempts();
   const savedEvents=listFlowQueueEvents().then(events=>({events}),()=>null);
   const spine=await getFlowSpine({ownUserId:ownId,manager,brokerId:requestedId});
   const brokers=discoverBrokers(spine.people.items,spine.users.items);
@@ -34,6 +37,7 @@ export async function GET(request:NextRequest){
   const refreshId=request.nextUrl.searchParams.get('refreshLeadId');
   let people:any[]=spine.people.items.map((lead:any)=>enrichFlowContext(lead,spine.tasks.items));
   const smartListRead=selectedBrokerId!==null?readSmartListOpportunities(selectedBrokerId):Promise.resolve({status:'no-owner',items:[]});
+  if(spine.mode==='live')people=mergeRecent(people,await attempts);
   const selected=refreshId?people.find((lead:any)=>String(lead.id)===refreshId):null;
   let refreshedId:string|null=null;
   if(refreshId&&selected&&spine.mode==='live'){
