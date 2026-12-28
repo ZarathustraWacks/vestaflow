@@ -14,6 +14,7 @@ import {parseMessagingHandoff} from '@/lib/appointment/handoff';
 import Commitments from './Commitments';
 import {HotList} from './HotList';
 import {messagingQueue} from '@/lib/appointment/priority';
+import {readStartup} from '@/lib/flow/startup';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 
 type View='conversations'|'my-list'|'next-actions'|'appointments'|'flow'|'tasks'|'customers'|'management'|'intelligence';
@@ -28,6 +29,7 @@ const killReasons=['Spam','Invalid information','Duplicate','No longer intereste
 
 export default function VestaFlow(){
  const [showHot,setShowHot]=useState(false);
+ const [early,setEarly]=useState<any>(null);
  const [flowFocus,setFlowFocus]=useState('all'),[view,setView]=useState<View>('flow'),[data,setData]=useState<any>(null),[management,setManagement]=useState<any>(null),[brokerId,setBrokerId]=useState<number|null>(null),[selectedLeadId,setSelectedLeadId]=useState<string|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[actionMode,setActionMode]=useState<ActionMode>(null),[form,setForm]=useState<any>({}),[detail,setDetail]=useState<any>(null),[history,setHistory]=useState<any[]>([]),[detailTab,setDetailTab]=useState('brief'),[selectedException,setSelectedException]=useState<any>(null),[managementForm,setManagementForm]=useState<any>({kind:'management.reroute'}),[customerView,setCustomerView]=useState('all'),[customerBrokerId,setCustomerBrokerId]=useState(''),[customerSearch,setCustomerSearch]=useState(''),[customerSort,setCustomerSort]=useState('recent'),[taskSearch,setTaskSearch]=useState(''),[taskSort,setTaskSort]=useState('due');
 const [messageHandoff,setMessageHandoff]=useState<{leadId:string;brokerId:number}|null>(null);
 const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(false);
@@ -48,13 +50,17 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
   if(!background){setLoading(true);setError('')}
   try{
    const params=new URLSearchParams();if(id!==undefined&&id!==null)params.set('brokerId',String(id));if(refreshLeadId)params.set('refreshLeadId',refreshLeadId);
+   if(!data&&!background&&id==null&&!refreshLeadId)params.set('stream','1');
+   setEarly(null);
    const query=params.toString()?`?${params.toString()}`:'';
    const started=performance.now();
    const response=await fetch(`/api/flow${query}`,{cache:'no-store',credentials:'include',redirect:'manual',signal:controller.signal});
    if(sequence!==requestSequence.current)return;
    if(response.type==='opaqueredirect'||(response.status>=300&&response.status<400)||response.status===401){window.location.href='/api/auth/fub/start';return}
    const headersAt=performance.now();
-   const json=await response.json();if(sequence!==requestSequence.current)return;
+   const json=await readStartup(response,frame=>{
+    if(sequence===requestSequence.current&&!controller.signal.aborted)setEarly(frame);
+   });if(sequence!==requestSequence.current)return;
    if(response.status===403&&/identity unavailable|authorization required/i.test(String(json.error||''))){window.location.href='/api/auth/fub/start';return}
    if(!response.ok||!json.ok)throw new Error(json.error||'Unable to load Vesta Flow');
    if(new URLSearchParams(window.location.search).get('timing')==='1'&&json.diagnostics?.elapsedMs){
@@ -65,7 +71,7 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
    setData(reconciled);setBrokerId(reconciled.brokerId??null);
    setSelectedLeadId(current=>reconciled.queue?.some((item:any)=>item.leadId===current)?current:(reconciled.queue?.[0]?.leadId??null));return reconciled;
   }catch(e){if(sequence===requestSequence.current&&!background)setError(e instanceof DOMException&&e.name==='AbortError'?'Flow refresh timed out; showing the last valid queue.':e instanceof Error?e.message:'Unable to load Vesta Flow')}
-  finally{window.clearTimeout(timeout);if(sequence===requestSequence.current){flowRequest.current=false;if(!background)setLoading(false)}}
+  finally{window.clearTimeout(timeout);if(sequence===requestSequence.current){flowRequest.current=false;setEarly(null);if(!background)setLoading(false)}}
  };
  const loadManagement=async()=>{setLoading(true);setError('');try{const response=await fetch('/api/flow/management',{cache:'no-store'}),json=await response.json();if(!response.ok||!json.ok)throw new Error(json.error||'Unable to load management queue');setManagement(json);const selected=json.exceptions.find((item:any)=>item.passEvent.id===selectedException?.passEvent?.id)||json.exceptions[0]||null;setSelectedException(selected);if(selected)setManagementForm((current:any)=>({...current,targetUserId:current.targetUserId||selected.recommendedBrokerId||''}))}catch(e){setError(e instanceof Error?e.message:'Unable to load management queue')}finally{setLoading(false)}};
  useEffect(()=>{const handoff=parseMessagingHandoff(new URLSearchParams(window.location.search));if(handoff){setMessageHandoff(handoff);setView('appointments');void loadFlow(handoff.brokerId)}else void loadFlow()},[]);
@@ -148,7 +154,9 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
   {view==='flow'&&data?.mode==='live'&&data?.writeback&&!data.writeback.enabled&&<div className="storageWarning"><b>Done sync is disabled</b><span>{data.writeback.message}</span></div>}
   {view==='management'&&management?.storage&&!management.storage.available&&<div className="flowError"><b>Escalation ledger offline</b><span>{management.storage.message}</span></div>}
   {error&&<div className="flowError"><b>Connection issue</b><span>{error}</span></div>}{notice&&<div className="flowNotice"><span>{notice}</span><button onClick={()=>setNotice('')}>×</button></div>}
-  {loading&&!data?<div className="flowLoading">Building the intelligence-guided action queue…</div>:null}
+  {view==='flow'&&!data&&early&&<><div role="status">First actions ready · Loading all {early.total} opportunities and customer details…</div>
+   <BrokerFlow item={early.queue.find((item:any)=>item.leadId===selectedLeadId)||early.queue[0]} choices={early.queue} selectedLeadId={selectedLeadId||early.queue[0].leadId} onSelect={setSelectedLeadId} broker={early.brokers.find((b:any)=>b.id===early.brokerId)} completedToday={null} onAction={()=>{}} onDetails={()=>openIntelligence(early.queue.find((item:any)=>item.leadId===selectedLeadId)||early.queue[0])} onRefresh={()=>loadFlow()} loading={true} actionsAvailable={false} completionSyncAvailable={false}/></>}
+  {loading&&!data&&!early?<div className="flowLoading">Building the intelligence-guided action queue…</div>:null}
   {view==='flow'&&!data&&!loading&&<section className="flowEmpty"><span>!</span><h2>The broker queue did not load</h2><p>Vesta could not confirm broker assignments or live intelligence, so it will not show a misleading caught-up result.</p><button onClick={()=>loadFlow(brokerId)}>Try connection again</button></section>}
   {view==='flow'&&data&&!data.brokers?.length&&<section className="flowEmpty"><span>!</span><h2>No brokers were resolved</h2><p>The spine loaded {data.diagnostics?.people??0} leads and {data.diagnostics?.users??0} users, but no active broker assignments were found. Check Follow Up Boss user access and assigned-user fields.</p><button onClick={()=>loadFlow()}>Refresh broker assignments</button></section>}
   {data?.mode==='live'&&brokerId&&((view==='flow'&&!showHot)||(view==='tasks'&&taskView==='tasks'))&&<Commitments key={brokerId} broker={brokerId} tasks={view==='tasks'}/>}

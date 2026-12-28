@@ -47,3 +47,13 @@ test('partial rerank matches a full pass including ties, ownership changes and h
  const after=[people[0],{...people[1],assignedUserId:9},{...people[2],name:'Changed'},people[3]];
  assert.deepEqual(updateFlowQueue(before,after,new Map(after.slice(1,3).map(l=>[l.id,l])),[],7),buildFlowQueue(after,[],7));
 });
+
+test('startup sends only three early choices and rejects incomplete delivery',async()=>{
+ const {readStartup,streamStartup}=require('../lib/flow/startup.ts');
+ const full={ok:true,brokerId:5,brokers:[],total:4,customers:['private'],queue:['雪','a','b','c']};
+ const frames=[];
+ assert.deepEqual(await readStartup(streamStartup(full),x=>frames.push(x)),full);
+ assert.deepEqual(frames,[{brokerId:5,brokers:[],total:4,queue:full.queue.slice(0,3)}]);
+ await assert.rejects(readStartup(streamStartup({...full,total:9}),()=>{}));
+ assert.deepEqual(await readStartup(Response.json(full),()=>assert.fail()),full);
+});
