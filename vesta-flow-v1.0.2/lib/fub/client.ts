@@ -85,7 +85,8 @@ function extractItems<T>(payload: PaginatedPayload<T>): T[] {
 export async function paginate<T>(
   initialPath: string,
   maxPages?: number,
-): Promise<{ items: T[]; pages: number; headers: Record<string, string>; metadata: Metadata; visited: string[] }> {
+  keepRecent = false,
+): Promise<{ items: T[]; pages: number; headers: Record<string, string>; metadata: Metadata; visited: string[]; partial?:boolean }> {
   const config = getConfig();
   const pageLimit = maxPages ?? config.maxPages;
   const initial = new URL(resolveFubUrl(initialPath));
@@ -102,7 +103,11 @@ export async function paginate<T>(
   while (nextUrl && pages < pageLimit) {
     if (seen.has(nextUrl)) throw new FubError('Follow Up Boss returned a pagination loop', 502, { nextUrl });
     seen.add(nextUrl); visited.push(nextUrl);
-    const response = await fubRequest<PaginatedPayload<T>>(nextUrl);
+    const response = await fubRequest<PaginatedPayload<T>>(nextUrl).catch(error=>{
+      if(keepRecent && pages>0 && items.length)return null;
+      throw error;
+    });
+    if(!response)return {items,pages,headers:lastHeaders,metadata:lastMetadata,visited,partial:true};
     pages += 1; lastHeaders = response.headers; lastMetadata = response.data._metadata ?? {};
     items.push(...extractItems(response.data));
 
@@ -122,6 +127,7 @@ export async function paginate<T>(
     nextUrl = null;
   }
 
+  if(nextUrl && keepRecent)return {items,pages,headers:lastHeaders,metadata:lastMetadata,visited,partial:true};
   if(nextUrl)throw new FubError('Follow Up Boss pagination stopped before the collection was complete',502,{pageLimit,pages,nextUrl,total:lastMetadata.total});
   return { items, pages, headers: lastHeaders, metadata: lastMetadata, visited };
 }

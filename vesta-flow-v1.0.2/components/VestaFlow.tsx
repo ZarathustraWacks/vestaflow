@@ -88,7 +88,27 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
   }catch(e){setError(e instanceof Error?e.message:'Unable to record action')}
   finally{setLoading(false);submission.current=false;if(refreshId)void loadFlow(owner,refreshId,true)}
  };
- const openIntelligence=async(target=current)=>{if(!target)return;setLoading(true);setError('');try{const [detailResponse,historyResponse]=await Promise.all([fetch(`/api/leads/${target.leadId}`,{cache:'no-store',signal:AbortSignal.timeout(20000)}),fetch(`/api/flow/history/${target.leadId}`,{cache:'no-store',signal:AbortSignal.timeout(20000)})]),[detailJson,historyJson]=await Promise.all([detailResponse.json(),historyResponse.json()]);if(!detailResponse.ok||!detailJson.ok)throw new Error(detailJson.error||'Unable to load lead intelligence');setDetail({...detailJson,flowOwnerName:target.effectiveOwnerName,flowOwnerId:target.effectiveOwnerId});setHistory(historyJson.events||[]);setDetailTab('brief');setView('intelligence')}catch(e){setError(e instanceof Error?e.message:'Unable to load lead intelligence')}finally{setLoading(false)}};
+ const intelligenceRequest=useRef<AbortController|null>(null);
+ useEffect(()=>()=>intelligenceRequest.current?.abort(),[brokerId]);
+ const openIntelligence=async(target=current)=>{
+  if(!target)return;
+  intelligenceRequest.current?.abort();
+  const request=new AbortController();intelligenceRequest.current=request;
+  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(20000)]);
+  setLoading(true);setError('');
+  try{
+   const historyRead=fetch(`/api/flow/history/${target.leadId}`,{cache:'no-store',signal})
+    .then(r=>r.ok?r.json():null).catch(()=>null);
+   const response=await fetch(`/api/leads/${target.leadId}`,{cache:'no-store',signal});
+   const detailJson=await response.json();
+   if(request.signal.aborted)return;
+   if(!response.ok||!detailJson.ok)throw new Error(detailJson.error||'Unable to load lead intelligence');
+   setDetail({...detailJson,flowOwnerName:target.effectiveOwnerName,flowOwnerId:target.effectiveOwnerId});
+   setHistory([]);setDetailTab('brief');setView('intelligence');
+   void historyRead.then(result=>{if(!request.signal.aborted)setHistory(result?.events||[])});
+  }catch(e){if(!request.signal.aborted)setError(e instanceof Error?e.message:'Unable to load lead intelligence')}
+  finally{if(intelligenceRequest.current===request)setLoading(false)}
+ };
  const resolveException=async()=>{if(!selectedException)return;setLoading(true);setError('');try{const payload={passEventId:selectedException.passEvent.id,actorName:'Management',...managementForm,...(managementForm.kind==='management.nurture'&&managementForm.returnAt?{returnAt:new Date(managementForm.returnAt).toISOString()}:{})};const response=await fetch('/api/flow/management',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),json=await response.json();if(!response.ok||!json.ok)throw new Error(json.error||'Unable to resolve exception');setNotice(`Management decision recorded: ${managementForm.kind.replace('management.','')}.`);setManagementForm({kind:'management.reroute'});await loadManagement()}catch(e){setError(e instanceof Error?e.message:'Unable to resolve exception')}finally{setLoading(false)}};
  const loadAppointmentContact=useCallback(async(id:string)=>{const response=await fetch(`/api/leads/${encodeURIComponent(id)}`,{cache:'no-store',signal:AbortSignal.timeout(20000)});const json=await response.json();if(!response.ok||!json.ok)throw new Error(json.error||'Contact evidence unavailable');return json;},[]);
  const messageContacts=useMemo(()=>messagingQueue(data?.queue||[],brokerId),[data,brokerId]);

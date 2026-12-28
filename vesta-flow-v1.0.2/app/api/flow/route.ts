@@ -24,21 +24,26 @@ export async function GET(request:NextRequest){
   // spine remains the transparent fallback inside getFlowSpine, but the
   // normal request must not rebuild tens of thousands of contacts.
   const requested=request.nextUrl.searchParams.get('brokerId'),requestedId=requested!==null&&requested!==''?Number(requested):null;
+  const savedEvents=listFlowQueueEvents().then(events=>({events}),()=>null);
   const spine=await getFlowSpine({ownUserId:ownId,manager,brokerId:requestedId});
   const brokers=discoverBrokers(spine.people.items,spine.users.items);
   let events:FlowEvent[]=[],storage=flowStorageStatus();
-  try{events=await listFlowQueueEvents()}catch{if(process.env.NEXT_PUBLIC_VESTA_NEXT_ACTION_OPERATIONAL==='true')throw Error('The saved action history is unavailable. Keeping your last valid queue; refresh when the connection returns.');storage=degradedFlowStorageStatus()}
+  try{const saved=await savedEvents;if(!saved)throw Error();events=saved.events}catch{if(process.env.NEXT_PUBLIC_VESTA_NEXT_ACTION_OPERATIONAL==='true')throw Error('The saved action history is unavailable. Keeping your last valid queue; refresh when the connection returns.');storage=degradedFlowStorageStatus()}
   const brokerId=manager?(requestedId!==null&&Number.isFinite(requestedId)?requestedId:initialFlowBrokerId(brokers)):ownId;
   const selectedBrokerId=Number.isFinite(brokerId as number)?brokerId:null;
   const refreshId=request.nextUrl.searchParams.get('refreshLeadId');
   let people:any[]=spine.people.items.map((lead:any)=>enrichFlowContext(lead,spine.tasks.items));
-  if(refreshId&&spine.mode==='live'){
+  const smartListRead=selectedBrokerId!==null?readSmartListOpportunities(selectedBrokerId):Promise.resolve({status:'no-owner',items:[]});
+  const selected=refreshId?people.find((lead:any)=>String(lead.id)===refreshId):null;
+  let refreshedId:string|null=null;
+  if(refreshId&&selected&&spine.mode==='live'){
    try{
-    const refreshed=await refreshOperationalLead(refreshId,spine.users.items,spine.tasks.items,people.find((lead:any)=>String(lead.id)===String(refreshId)));
+    const refreshed=await refreshOperationalLead(refreshId,spine.users.items,spine.tasks.items,selected,{fresh:true});
+    if(refreshed)refreshedId=refreshId;
     if(refreshed)people=people.map((lead:any)=>String(lead.id)===String(refreshId)?refreshed:lead);
    }catch(error){console.warn('[flow] selected-contact refresh unavailable',error instanceof Error?error.message:error)}
   }
-  const smartLists=selectedBrokerId!==null?await readSmartListOpportunities(selectedBrokerId):{status:'no-owner',items:[]};
+  const smartLists=await smartListRead;
   people=attachSmartListEvidence(people,smartLists.items);
   // Render's compact delivery omits full note bodies. Re-read only the
   // visible top candidates so broker-authored cadence notes reset the clock
@@ -53,7 +58,7 @@ export async function GET(request:NextRequest){
     new Promise<null>(resolve=>setTimeout(()=>resolve(null),2500)),
    ]);};
    after(async()=>{await Promise.allSettled(pending)});
-   const refreshed=(await Promise.all(queue.slice(0,3).map(bounded))).filter(Boolean) as any[];
+   const refreshed=(await Promise.all(queue.slice(0,3).filter(item=>String(item.leadId)!==refreshedId).map(bounded))).filter(Boolean) as any[];
    if(refreshed.length){const byId=new Map(refreshed.map(item=>[String(item.id),item]));people=attachSmartListEvidence(people.map((lead:any)=>byId.get(String(lead.id))||lead),smartLists.items);queue=buildFlowQueue(people,events,selectedBrokerId);}
   }
   const leadById=new Map<string,any>(people.map((lead:any):[string,any]=>[String(lead.id),lead]));
