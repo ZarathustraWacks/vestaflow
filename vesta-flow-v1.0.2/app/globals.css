@@ -57,3 +57,65 @@
 .flowSidebar{overflow-y:auto}
 .flowAdminLabel{margin:20px 0 6px;padding:16px 14px 0;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent);font-size:13px;letter-spacing:.08em;font-weight:700;color:inherit}
 @media(max-width:760px){.flowAdminLabel{margin-top:10px;padding-top:10px}.flowSidebar nav button{white-space:nowrap;flex-shrink:0}}
+
+/* Broker summaries */
+.flowShell .compactCase .caseIdentity{padding:18px 22px;display:flex;flex-direction:row;align-items:flex-start;flex-wrap:wrap;gap:12px}
+.compactCase .caseIdentity>div{min-width:0;flex:1 1 225px;overflow-wrap:anywhere}
+.compactCase .caseIdentity h2{font-size:24px;line-height:1.15;margin:6px 0}
+.compactCase .caseIdentity p{margin:3px 0;font-size:14px}
+.flowShell button.suggestMessage{display:inline-flex;justify-content:center;align-items:center;align-self:flex-start;white-space:nowrap;border:1px solid #315748;border-radius:9px;background:#214c40;color:white;font-size:13px;line-height:1.35;font-weight:650;padding:8px 12px;cursor:pointer}
+.flowShell button.suggestMessage:hover{background:#12372e}
+.flowShell button.suggestMessage:focus-visible{outline:3px solid #c29036;outline-offset:2px}
+.compactCase .suggestMessage{margin-left:auto}
+.briefAction{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,30%);gap:18px;padding:16px 22px;background:#1c2522;color:#fff}
+.briefAction small,.briefAction strong{display:block}
+.briefAction small{color:#dfc594;font-weight:650;font-size:12px;letter-spacing:.02em}
+.briefAction strong{font-size:13px;margin:2px 0 7px}
+.briefAction h3{font-size:21px;margin:4px 0}
+.briefAction p{color:#e2e7e4;font-size:14px;margin:0;line-height:1.4}
+.briefAction>div+div{padding-left:18px;border-left:1px solid #ffffff38}
+.briefCondition,.briefMore{font-size:14px;line-height:1.45;padding:11px 22px;border-bottom:1px solid #8884;overflow-wrap:anywhere}
+.briefCondition{background:#bd974719}
+.briefCondition b{margin-right:8px}
+.briefMore>summary{cursor:pointer;font-weight:650}
+.briefMore>summary small{font-weight:450;margin-left:12px;opacity:.8}
+.briefMore[open]>summary{margin-bottom:12px}
+.briefMore .scorePair b{font-size:22px}
+.compactCase .brokerActions{padding:14px 22px;gap:8px}
+.flowContent .nextChoices button{padding:12px 15px}
+.flowContent :is(.customerIntro,.taskIntro){padding:14px 18px;gap:10px;align-items:flex-start}
+.flowContent :is(.customerIntro,.taskIntro) h2{margin:3px 0;font-size:21px}
+.flowContent :is(.customerIntro,.taskIntro) p{font-size:13px;margin:3px 0}
+.flowContent :is(.customerRow,.taskRow){gap:10px;padding:10px 16px;font-size:14px}
+.flowContent .customerRow{grid-template-columns:1.45fr 1fr .85fr 1fr 1.15fr 135px;min-width:940px}
+.flowContent .taskRow{grid-template-columns:1.25fr 1.25fr 1fr 1fr .75fr 135px;min-width:940px}
+.flowContent :is(.customerRow,.taskRow)>span:last-child{align-items:flex-end;text-align:right;justify-self:end}
+.flowContent :is(.customerRow,.taskRow)>span:last-child button{align-self:flex-end}
+.hotTools{display:grid;justify-items:end;gap:6px}
+.messageWindow{width:min(1160px,96vw);max-width:96vw;max-height:92dvh;margin:auto;padding:0 18px 18px;border:1px solid #8885;border-radius:18px;background:var(--flow-ui-surface,white);color:inherit;overscroll-behavior:contain}
+.messageWindow::backdrop{background:#10181599}
+.messageWindow>header{position:sticky;top:0;z-index:5;background:var(--flow-ui-surface,white);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #8884}
+.messageWindow>header button{cursor:pointer;border-radius:8px;background:transparent;color:inherit;border:1px solid #8888;padding:8px 12px}
+@media(max-width:760px){
+ .briefAction{grid-template-columns:1fr;gap:12px}
+ .briefAction>div+div{padding:0;border:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px}
+ .briefMore>summary small{display:block;margin:2px 0 0 16px}
+ .flowShell .compactCase .caseIdentity{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:14px;gap:6px}
+ .compactCase .caseIdentity h2{font-size:20px}
+ .compactCase .caseIdentity button.suggestMessage{font-size:12px;padding:7px}
+ .flowContent .customerRow,.flowContent .taskRow{min-width:0;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;overflow-wrap:anywhere}
+ .flowContent .customerHeader,.flowContent .taskHeader{display:none}
+ .flowContent :is(.customerRow,.taskRow)>span:last-child{grid-area:1/2}
+ .flowContent .taskRow>span:nth-child(2){grid-area:1/1}
+ .flowContent :is(.customerRow,.taskRow) small{white-space:normal}
+ .hotTools{display:flex;justify-content:space-between}
+}
+.briefCondition small{display:block;opacity:.78;margin-top:3px}
+.flowContent .compactCase .briefMore .scorePair{margin-top:10px}
+.flowContent .compactCase .briefMore .flowNotice{margin:10px 0}
+@media(min-width:761px) and (max-width:1260px){
+ .flowContent .customerRow,.flowContent .taskRow{min-width:0;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 142px;align-items:start;overflow-wrap:anywhere}
+ .flowContent .customerHeader,.flowContent .taskHeader{display:none}
+ .flowContent :is(.customerRow,.taskRow)>span:last-child{grid-area:1/3}
+ .flowContent :is(.customerRow,.taskRow) small{white-space:normal}
+}

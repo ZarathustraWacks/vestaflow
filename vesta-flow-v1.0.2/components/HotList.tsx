@@ -1,3 +1,4 @@
+import SuggestMessage from './SuggestMessage';
 import {useMemo} from 'react';
 import {hotList, overdueHotAction} from '@/lib/flow/hot-list';
 
@@ -36,8 +37,8 @@ export function HotList({customers, queue, brokerId, onAction, onDetails, loadin
           <small>{action.recommendedAction}</small></> : <span>No action due</span>}
           {next && <small>{lead.nextAppointmentAt ? 'Appointment' : 'Task'} · {new Date(next).toLocaleString()}</small>}
         </div>
-        {action ? <button className="hotOpen" onClick={() => onAction(action.leadId)}>View action →</button>
-          : <button className="hotOpen" disabled={loading} onClick={() => onDetails(lead)}>View details →</button>}
+        <div className="hotTools"><SuggestMessage id={lead.id} name={lead.name}/>{action ? <button className="hotOpen" onClick={() => onAction(action.leadId)}>View action →</button>
+          : <button className="hotOpen" disabled={loading} onClick={() => onDetails(lead)}>View details →</button>}</div>
       </article>;
     })}
   </section>;
