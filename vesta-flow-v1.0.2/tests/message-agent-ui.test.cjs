@@ -19,7 +19,7 @@ test('uncertain network response resumes the same request, with no second POST',
  const calls=[],cache=new Map();global.sessionStorage={getItem:k=>cache.get(k)||null,setItem:(k,v)=>cache.set(k,v),removeItem:k=>cache.delete(k)};const old=global.fetch;let id;
  global.fetch=async(url,init)=>{calls.push(init?.method||'GET');if(init?.method==='POST'){id=JSON.parse(init.body).id;throw Error('lost receipt')}return Response.json({ok:true,id,personId:'42',status:'complete',result,sent:false})};let tree;
  try{await act(async()=>{tree=create(React.createElement(Generate,{personId:'42',channel:'sms'}))});const find=label=>tree.root.findAllByType('button').find(x=>x.children.includes(label));
-  await act(async()=>find('Generate message').props.onClick());assert.equal(find('Generate message').props.disabled,true);assert.ok(find('Resume generation'));
+  await act(async()=>find('Generate message').props.onClick());assert.equal(find('Generate message').props.disabled,false);assert.ok(find('Resume generation'));
   await act(async()=>tree.unmount());await act(async()=>{tree=create(React.createElement(Generate,{personId:'42',channel:'sms'}))});assert.deepEqual(calls,['POST']);
   await act(async()=>find('Resume generation').props.onClick());assert.deepEqual(calls,['POST','GET']);assert.equal(cache.size,0);
  }finally{if(tree)await act(async()=>tree.unmount());global.fetch=old;delete global.sessionStorage}

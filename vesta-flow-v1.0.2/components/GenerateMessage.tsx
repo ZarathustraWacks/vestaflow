@@ -5,7 +5,7 @@ type Props={choices?:unknown;personId:string;channel:'sms'|'email';pathId?:strin
 export default function GenerateMessage({choices,personId,channel,pathId='',outcomeId='',previousDraft='',disabled=false,onUse}:Props){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[instructions,setInstructions]=useState(''),[result,setResult]=useState<Result|null>(null),[edited,setEdited]=useState(''),[pending,setPending]=useState(''),[reviewed,setReviewed]=useState(false),[notice,setNotice]=useState('');
  const [revise,setRevise]=useState(false);
- const request=useRef<any>(null),active=useRef(true),running=useRef(false),scope=JSON.stringify([personId,channel,pathId,outcomeId]),scopeRef=useRef(scope);scopeRef.current=scope;
+ const request=useRef<any>(null),active=useRef(true),attempt=useRef(0),scope=JSON.stringify([personId,channel,pathId,outcomeId]),scopeRef=useRef(scope);scopeRef.current=scope;
  const storage='vesta:message-agent:'+scope;
  const choiceVersion=JSON.stringify(choices||{}).split('').reduce((n,c)=>Math.imul(n^c.charCodeAt(0),16777619),2166136261);
  useEffect(()=>{active.current=true;try{const saved=sessionStorage.getItem(storage);if(saved){const parsed=JSON.parse(saved);if(parsed.id&&(parsed.choiceVersion===choiceVersion||(!choices&&!parsed.choiceVersion))&&Date.now()-parsed.at<600000){request.current={id:parsed.id};setPending(parsed.id)}}}catch{}return()=>{active.current=false}},[storage]);
@@ -14,9 +14,9 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
  const [phase,setPhase]=useState('');
  const [historyWarning,setHistoryWarning]=useState('');
  const run=async(resume=false)=>{
-  if(running.current||disabled)return;running.current=true;setBusy(true);setPhase(resume?'Reconnecting to your draft…':'Checking contact history…');setError('');setNotice('');setReviewed(false);const startedScope=scope;
+  if(disabled)return;const ticket=++attempt.current;setBusy(true);setPhase(resume?'Reconnecting to your draft…':'Checking contact history…');setError('');setNotice('');setReviewed(false);const startedScope=scope;
   if(resume)setHistoryWarning('Resumed request. Check the latest FUB history and restrictions before use.');
-  const valid=()=>active.current&&scopeRef.current===startedScope;
+  const valid=()=>ticket===attempt.current&&active.current&&scopeRef.current===startedScope;
   try{
    let id=request.current?.id;
    if(!resume){setHistoryWarning('');id=crypto.randomUUID();request.current={id};keep(id);setResult(null);
@@ -57,17 +57,18 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
     await new Promise(resolve=>setTimeout(resolve,i<6?2000:4000));
    }
    throw Error('Still preparing. Resume this request without paying for another generation.');
-  }catch(e){if(valid())setError(e instanceof Error?e.message:'Generation is unavailable.')}finally{running.current=false;if(valid())setBusy(false)}
+  }catch(e){if(valid())setError(e instanceof Error?e.message:'Generation is unavailable.')}finally{if(valid())setBusy(false)}
  };
  const use=async()=>{if(!result||!reviewed||busy||disabled||result.status!=='draft')return;setBusy(true);setError('');try{const r=await fetch('/api/message-agent?'+new URLSearchParams({id:request.current.id,personId}),{cache:'no-store'});if(!r.ok)throw Error('Contact access changed. Refresh before using this draft.');
   const receipt=await r.json();
   if(!active.current||scopeRef.current!==scope||receipt.id!==request.current.id||receipt.personId!==personId||(receipt.channel&&receipt.channel!==channel)||receipt.sent!==false||receipt.status!=='complete'||receipt.result?.generatedAt!==result.generatedAt||receipt.result?.status!=='draft')throw Error('The draft changed. Review the current conversation before using it.');
   if(onUse)await onUse(result,edited,request.current.id);else await navigator.clipboard.writeText(edited);setNotice(onUse?'Added to your editable message. Review it before copying.':'Copied. Send only after checking the current contact in FUB.')}catch(e){setError(e instanceof Error?e.message:'Draft could not be used.')}finally{setBusy(false)}};
  return <section aria-label="On-demand message generator" style={{border:'1px solid #ccd5df',borderRadius:10,padding:14,margin:'12px 0'}}>
-  <p><b>Generate from current evidence</b><br/><small>Runs only when you ask. Uses available conversation evidence and your selected approach.</small></p>
+  <p><b>Generate from current evidence</b><br/><small>Each click starts a new draft. The latest request is shown. Uses available conversation evidence and your selected approach.</small></p>
   <label>Adjust the approach (optional)<textarea aria-label="Message generation instructions" value={instructions} maxLength={1000} rows={2} disabled={busy} onChange={e=>setInstructions(e.target.value)} placeholder="For example: warmer, shorter, focus on their latest question"/></label>
   {(previousDraft||edited)&&<button type="button" aria-pressed={revise} disabled={busy||Boolean(pending)} onClick={()=>setRevise(!revise)}>{revise?'Revising existing wording · switch to fresh draft':'Start fresh · use existing wording instead'}</button>}
-  <button disabled={busy||disabled||Boolean(pending)} onClick={()=>void run(false)}>{busy?(phase||'Generating message…'):result?'Generate another message':'Generate message'}</button>
+  <button disabled={busy||disabled} aria-busy={busy} style={busy?{background:'#e5e7eb',color:'#374151',cursor:'progress'}:undefined} onClick={()=>void run(false)}>{busy?<><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" style={{verticalAlign:'middle',marginRight:8}}><circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="2" strokeDasharray="36 15" fill="none"><animateTransform attributeName="transform" type="rotate" from="0 10 10" to="360 10 10" dur="0.9s" repeatCount="indefinite"/></circle></svg>Generating…</>:result?'Generate another message':'Generate message'}</button>
+  {busy&&<small role="status"> {phase}</small>}
   {pending&&!busy&&<button disabled={disabled} onClick={()=>void run(true)}>Resume generation</button>}
   {pending&&!busy&&<small> This request is retained briefly so retries do not start another paid run.</small>}
   {historyWarning&&<p role="status">{historyWarning}</p>}
