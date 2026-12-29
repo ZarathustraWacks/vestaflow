@@ -1,3 +1,4 @@
+import {renderHistory,storedCollection} from './render-history';
 import {contactHistoryPageSet} from './client';
 import {collectNextActionEvidence} from '@/lib/next-action/evidence';
 import {assignedPublication,fetchFlowDelivery} from '@/lib/render/flow-accelerator';
@@ -230,7 +231,8 @@ export async function getLeadIntelligence(id:string,scope?:{person:any;users:Nor
  const spine:any=scope?{mode:'live',people:{items:[scopedLead]},users:{items:scope.users},tasks:{items:[]}}:await getFlowSpine();const lead=spine.people.items.find((x:any)=>String(x.id)===String(id));if(!lead)throw new Error('Lead not found');
  const leadTasks=spine.tasks.items.filter((x:any)=>String(x.personId)===String(id));
  if(spine.mode==='demo'){const collections={calls:[{id:1,created:new Date(Date.now()-2*86400000).toISOString(),type:'Outbound call',outcome:'Voicemail'}],textMessages:[{id:2,created:new Date(Date.now()-86400000).toISOString(),type:'Text',message:'Following up on your home search.'}],events:[{id:3,created:new Date().toISOString(),type:'Viewed property',description:'Viewed 3 West Loop listings'}],notes:[],appointments:[]};return {ok:true,mode:'demo',lead,tasks:leadTasks,collections,timeline:buildTimeline(lead,leadTasks,collections),appointmentAudit:auditAppointments(collections.appointments),listingProcess:listingProcess(lead.raw),decisionSnapshot:decisionSnapshot(lead)};}
- const personId=encodeURIComponent(id);const [person,allTasks,calls,textMessages,events,notes,appointments]=await Promise.all([scope?Promise.resolve({data:scope.person}):fubRequest<any>(`/people/${personId}`),safeCollection(`/tasks?personId=${personId}`),safeCollection(`/calls?personId=${personId}`,true),safeCollection(`/textMessages?personId=${personId}`,true),safeCollection(`/events?personId=${personId}`),safeCollection(`/notes?personId=${personId}`,true),safeCollection(`/appointments?personId=${personId}`,true)]);
+ const stored=renderHistory(id);
+ const personId=encodeURIComponent(id);const [person,allTasks,calls,textMessages,events,notes,appointments]=await Promise.all([scope?Promise.resolve({data:scope.person}):fubRequest<any>(`/people/${personId}`),safeCollection(`/tasks?personId=${personId}`),stored.then(data=>storedCollection(data,'calls')),stored.then(data=>storedCollection(data,'textMessages')),safeCollection(`/events?personId=${personId}`),safeCollection(`/notes?personId=${personId}`,true),safeCollection(`/appointments?personId=${personId}`,true)]);
  const userMap=new Map<number,NormalizedUser>(spine.users.items.map((x:any)=>[x.id,x]));const detailTasks=allTasks.ok?allTasks.items.map((x:any)=>normalizeTask(x,userMap)):leadTasks;
  const normalizedPerson=normalizePersonBase(person.data,userMap);
  const handRaiseAt=latestHandRaiseAt(newestCommunicationDate(normalizedPerson.handRaiseAt,lead.handRaiseAt),events.items||[]);
