@@ -1,8 +1,9 @@
 'use client';
 import React,{useEffect,useRef,useState} from 'react';
 type Result={reviewPlan?:{kind:'stop'|'timing'|'history'|'review';next:string;outline?:string};brief?:{goal:string;why:string;unknowns:string[];checks:string[];facts:{label:string;quote:string;at:string;speaker:string}[]};status:'draft'|'hold';message:string;subject:string;strategy:string;evidence:{id:string;quote:string;speaker:string;at:string;kind?:string;scope?:string}[];conversation?:{primary?:{contactAt:string;clockBasis:string}|null;recentMessages:number;unavailableMessages:number;archivePartial:boolean;evidenceOmitted:boolean};warnings:string[];evidenceAsOf:string;generatedAt:string;requiresReview:true;sent:false;version:string};
-type Props={choices?:unknown;personId:string;channel:'sms'|'email';pathId?:string;outcomeId?:string;previousDraft?:string;disabled?:boolean;onUse?:(result:Result,edited:string,requestId:string)=>Promise<void>|void};
-export default function GenerateMessage({choices,personId,channel,pathId='',outcomeId='',previousDraft='',disabled=false,onUse}:Props){
+type Props={onReady?:(result:Result,id:string)=>boolean;choices?:unknown;personId:string;channel:'sms'|'email';pathId?:string;outcomeId?:string;previousDraft?:string;disabled?:boolean;onUse?:(result:Result,edited:string,requestId:string)=>Promise<void>|void};
+export default function GenerateMessage({onReady,choices,personId,channel,pathId='',outcomeId='',previousDraft='',disabled=false,onUse}:Props){
+ const readyRef=useRef(onReady);readyRef.current=onReady;
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[instructions,setInstructions]=useState(''),[result,setResult]=useState<Result|null>(null),[edited,setEdited]=useState(''),[pending,setPending]=useState(''),[reviewed,setReviewed]=useState(false),[notice,setNotice]=useState('');
  const [revise,setRevise]=useState(false);
  const request=useRef<any>(null),active=useRef(true),attempt=useRef(0),scope=JSON.stringify([personId,channel,pathId,outcomeId]),scopeRef=useRef(scope);scopeRef.current=scope;
@@ -52,7 +53,7 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
     if(data.status==='error'){clear();request.current=null;throw Error(data.error||'Generation stopped. No message was sent.')}
     if(data.status==='complete'){
      if(!valid())return;const r=data.result;if(!r||r.requiresReview!==true||r.sent!==false||!['draft','hold'].includes(r.status))throw Error('Draft needs verification.');
-     setResult(r);setEdited(r.message);clear();setNotice(r.status==='hold'?'Review the evidence before drafting. Nothing has been sent.':'Draft ready for your review. Nothing has been sent.');return;
+     setResult(r);setEdited(r.message);clear();if(r.status==='draft'&&readyRef.current?.(r,id)){setNotice('Draft added to Your message above. Review and edit there. Nothing has been sent.');return}setNotice(r.status==='hold'?'Review the evidence before drafting. Nothing has been sent.':'Draft ready for your review. Nothing has been sent.');return;
     }
     await new Promise(resolve=>setTimeout(resolve,i<6?2000:4000));
    }

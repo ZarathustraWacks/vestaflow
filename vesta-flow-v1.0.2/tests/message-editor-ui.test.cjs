@@ -115,3 +115,22 @@ test('compact list click loads the exact nurture customer and enables generation
   assert.equal(tree.root.findAllByType('button').find(x=>x.children.includes('Generate message')).props.disabled,false);
  }finally{if(tree)await act(async()=>tree.unmount());global.fetch=previousFetch;delete global.localStorage;delete global.window;}
 });
+
+test('completed starter fills empty editor and preserves broker wording on a second click',async()=>{
+ const store=new Map();global.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};global.window={addEventListener(){},removeEventListener(){},setTimeout,clearTimeout};
+ const previousFetch=global.fetch;let tree,id,n=0;
+ const text='Would a timeline for tours and closing help?';
+ global.fetch=async(url,init)=>{
+  if(!String(url).includes('/api/message-agent'))return Response.json({ok:true,durable:true,items:[],nextBefore:null});
+  if(init?.method==='POST'){id=JSON.parse(init.body).id;n++;return Response.json({id,status:'submitted',sent:false,personId:'42'})}
+  return Response.json({id,personId:'42',channel:'sms',status:'complete',sent:false,result:{status:'draft',starter:true,sent:false,requiresReview:true,version:'test',message:n===1?text:'Alternative draft',subject:'',evidence:[],warnings:[],strategy:'Timing',generatedAt:new Date().toISOString(),evidenceAsOf:new Date().toISOString()}})
+ };
+ try{
+  await act(async()=>{tree=create(React.createElement(AppointmentMessages,{compact:true,scope:'auto',brokerId:7,contacts:[{id:'42'}],initialLeadId:'42',loadContact:async id=>({lead:{id,name:'Synthetic',stage:'Nurture',leadLane:'buyer',cadenceStatus:'unknown'}})}));await delay(20)});
+  const click=async label=>act(async()=>{tree.root.findAllByType('button').find(x=>x.children.includes(label)).props.onClick();await delay(30)});
+  const field=()=>tree.root.findByProps({'aria-label':'Editable proposed message'});
+  await click('Generate message');assert.equal(field().props.value,text);
+  await act(async()=>field().props.onChange({target:{value:'Broker revision'}}));
+  await click('Generate another message');assert.equal(n,2);assert.equal(field().props.value,'Broker revision');
+ }finally{if(tree)await act(async()=>tree.unmount());global.fetch=previousFetch;delete global.localStorage;delete global.window;}
+});
