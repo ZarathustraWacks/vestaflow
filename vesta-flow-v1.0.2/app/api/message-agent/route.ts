@@ -1,3 +1,5 @@
+import {situationApproaches} from '../../../lib/appointment/nurture/detail-hooks';
+import {activity} from '../../../lib/message-agent/activity';
 import {messageHistory} from '../../../lib/message-agent/history';
 import {prepareBrief} from '../../../lib/message-agent/brief';
 import {NextRequest} from 'next/server';
@@ -18,6 +20,7 @@ export async function POST(request:NextRequest){
  const c=contextFor(detail.lead),raw=detail.lead.raw||{};c.channel=b.channel;c.dnc=Boolean(raw.doNotContact||detail.lead.doNotContact||(b.channel==='sms'?raw.doNotText:raw.doNotEmail));
  const originalBlock=preparationGate(c);
  if(originalBlock)return json({error:originalBlock},409);
+ const initialPath=c.pathId,initialOutcome=c.outcomeId,initialTemplate=c.composeSelection?.templateId;
  c.pathId=b.pathId||c.pathId;c.outcomeId=b.outcomeId||c.outcomeId;
  let briefing;
  try{if(b.choices)briefing=prepareBrief(c,b.choices)}
@@ -27,9 +30,11 @@ export async function POST(request:NextRequest){
  if(history.missing.length)return json({error:'History unavailable for '+history.missing.join(', ')+'. Retry after checking FUB.',retryableRequest:false},409);
 
  const template=briefing?.selection?.templateId;
+ const manual=(c.pathId!==initialPath||c.outcomeId!==initialOutcome||Boolean(template&&template!==initialTemplate)||briefing?.selection?.reviewed===true);
+ const approach=situationApproaches.find(a=>a.id===template);
  const technique=template?.match(/^(OUT-\d{3})-[A-Z]$/)?.[1]||'';
  const {choices,...requestBody}=b;
- submitted=true;const generated=await messageService('',{...requestBody,...user,policy:{flowSpace:process.env.VERCEL_ENV==='preview'?undefined:process.env.VESTA_FLOW_LEDGER_NAMESPACE,briefing,technique,blocked:false,plan:messagePlan(c),condition:c.condition,conditionCleared:false,contactContext:detail.lead.contactContext,selectedApproach:{pathId:b.pathId,outcomeId:b.outcomeId},approvedWording:(detail.lead.messageRuleSet?.rules||[]).filter((r:any)=>r.scope?.channel===b.channel&&r.scope?.pathId===b.pathId&&r.scope?.outcomeId===b.outcomeId&&(!r.scope?.techniqueId||r.scope.techniqueId===technique)).slice(0,20),compositionWarnings:c.composition?.warnings,timingHold:c.composition?.timingHold}});
+ submitted=true;const generated=await messageService('',{...requestBody,...user,policy:{strategyMode:manual?'selected':'automatic',activity:activity((detail as any).collections?.events,b.personId),flowSpace:process.env.VERCEL_ENV==='preview'?undefined:process.env.VESTA_FLOW_LEDGER_NAMESPACE,briefing:briefing||{version:1},technique,blocked:false,plan:messagePlan(c),condition:c.condition,conditionCleared:false,contactContext:detail.lead.contactContext,selectedApproach:{pathId:b.pathId,outcomeId:b.outcomeId,...(approach?{mode:manual?"selected":"automatic",label:approach.label,purpose:approach.appointmentPurpose,phase:briefing?.selection?.phase}:{})},approvedWording:(detail.lead.messageRuleSet?.rules||[]).filter((r:any)=>r.scope?.channel===b.channel&&r.scope?.pathId===b.pathId&&r.scope?.outcomeId===b.outcomeId&&(!r.scope?.techniqueId||r.scope.techniqueId===technique)).slice(0,20),compositionWarnings:c.composition?.warnings,timingHold:c.composition?.timingHold}});
  if(history.warning&&generated.ok)return json({...await generated.json(),historyWarning:history.warning},generated.status);
  return generated;
  }catch{return json(submitted?{error:'Check the existing generation request before retrying.'}:{error:'Current contact evidence could not be verified. Check FUB and retry.',retryableRequest:false},503)}

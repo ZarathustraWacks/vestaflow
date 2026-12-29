@@ -75,6 +75,7 @@ export default function GenerateMessage({choices,personId,channel,pathId='',outc
   {result?.status==='hold'&&result.reviewPlan&&<section role="status" aria-label="Review before outreach" style={{padding:12,border:'1px solid currentColor',borderRadius:8,marginTop:10}}>
    <strong>{{stop:'Contact restriction',timing:'Wait before contacting',history:'Check missing history',review:'Review evidence'}[result.reviewPlan.kind]}</strong>
    <p>{result.reviewPlan.next}</p>
+   <a href={`https://vestapreferred.followupboss.com/2/people/view/${encodeURIComponent(personId)}`} target="_blank" rel="noopener noreferrer">Check conversation in FUB ↗</a>
    {['history','timing'].includes(result.reviewPlan.kind)&&result.reviewPlan.outline&&<label>Planning draft only · Do not send
     <textarea key={result.generatedAt} aria-label="Planning draft only" rows={3} defaultValue={result.reviewPlan.outline}/>
     <small>Private scratch text. Edits are temporary and cannot be transferred to the outgoing message.</small>
