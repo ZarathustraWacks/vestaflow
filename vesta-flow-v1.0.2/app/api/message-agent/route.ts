@@ -7,7 +7,7 @@ import {getFubSession,isFubManager,sessionUserId} from '@/lib/fub/session';
 import {fubRequest} from '@/lib/fub/client';
 import {GET as contact} from '@/app/api/leads/[id]/route';
 import {contextFor,messagePlan,preparationGate} from '@/lib/appointment/engine';
-import {messagingEligible} from '@/lib/appointment/priority';
+
 import {json,input,messageService} from '@/lib/message-agent/proxy';
 export const dynamic='force-dynamic';export const maxDuration=60;
 function actor(r:NextRequest){const s=getFubSession(r),id=sessionUserId(s);return s&&id?{actor:'fub:'+id,manager:isFubManager(s)}:null}
@@ -25,7 +25,7 @@ export async function POST(request:NextRequest){
  let briefing;
  try{if(b.choices)briefing=prepareBrief(c,b.choices)}
  catch{return json({error:'The selected evidence is no longer available. Refresh and review it before generating.'},409)}
- const blocked=preparationGate(c);if(blocked||!messagingEligible(detail.lead))return json({error:blocked||'This contact is not eligible for messaging.'},409);
+ const blocked=preparationGate(c);if(blocked)return json({error:blocked},409);
  const history=messageHistory((detail as any).availability);
  if(history.missing.length)return json({error:'History unavailable for '+history.missing.join(', ')+'. Retry after checking FUB.',retryableRequest:false},409);
 

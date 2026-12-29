@@ -32,7 +32,7 @@ test('explicit conditions win over ready/request and never leak the original not
 });
 test('all hard stops and appointment verification remain ahead of the appointment objective',()=>{
  for(const patch of [{dnc:true},{sourceDnc:true},{outcomeId:'stop'},{outcomeId:'wrong'},{pathId:'hygiene'},{pathId:'preference'},{outcomeId:'slot'},{outcomeId:'appointment-set'},{cadencePlanningRequired:true}]){
-  const c=base(patch);assert.throws(()=>body(c));assert.equal(e.messagePlan(c).focus,'');
+  const c=base(patch);assert.throws(()=>body(c));assert.ok(e.libraryGate(c));if(!e.preparationGate(c))continue;assert.equal(e.messagePlan(c).focus,'');
   assert.doesNotMatch(e.messagePlan(c).route.join(' '),/Preferred window/);
  }
 });

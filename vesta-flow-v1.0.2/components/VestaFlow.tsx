@@ -1,5 +1,5 @@
 'use client';
-import SuggestMessage,{SuggestContext,MessageWindow,suggestionTarget} from './SuggestMessage';
+import SuggestMessage,{SuggestContext,MessageWindow,directTarget} from './SuggestMessage';
 import ConversationIntelligence from './shilo/ConversationIntelligence';
 import TranscriptFacts from './shilo/TranscriptFacts';
 import {operationalNextActionsEnabled} from '@/lib/next-action/operational';
@@ -143,10 +143,10 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
  const loadAppointmentContact=useCallback(async(id:string)=>{const response=await fetch(`/api/leads/${encodeURIComponent(id)}`,{cache:'no-store',signal:AbortSignal.timeout(30000)});const json=await response.json();if(!response.ok||!json.ok)throw new Error(json.error||'Contact evidence unavailable');return json;},[]);
  const messageContacts=useMemo(()=>messagingQueue(data?.queue||[],brokerId),[data,brokerId]);
  const title=view==='conversations'?'Conversation intelligence':view==='my-list'?'My List':view==='next-actions'?'Next-action review':view==='appointments'?'Appointment messages':view==='flow'?'Broker action flow':view==='tasks'?'My tasks':view==='customers'?'Customers':view==='management'?'Management escalation queue':'Lead intelligence';
- const [suggestion,setSuggestion]=useState<{id:string;owner:number;eligible:boolean}|null>(null);
- const suggested=suggestionTarget(messageContacts,brokerId,suggestion);
+ const [suggestion,setSuggestion]=useState<{id:string;owner:number}|null>(null);
+ const suggested=suggestion&&directTarget(suggestion.id,suggestion.owner,brokerId);
  const recordOutcome=async (id:string)=>{setSuggestion(null);setShowHot(false);setFlowFocus('all');setSelectedLeadId(id);setView('flow');const refreshed=await loadFlow(brokerId,id);if(!refreshed?.queue?.some((item:any)=>String(item.leadId)===id)){setError('This contact could not be confirmed in the active queue. Your message draft remains saved; no completion was recorded.');return}setMessageOutcomeLeadId(id)};
- return <SuggestContext.Provider value={brokerId&&!early&&data?.brokerId===brokerId?(id)=>setSuggestion({id,owner:brokerId,eligible:!!suggestionTarget(messageContacts,brokerId,{id,owner:brokerId})}):null}><main className="flowShell">
+ return <SuggestContext.Provider value={brokerId&&!early&&data?.brokerId===brokerId?(id)=>setSuggestion({id,owner:brokerId}):null}><main className="flowShell">
   <aside className="flowSidebar"><div className="flowBrand"><span>V</span><div><b>Vesta Flow</b><small>Broker Action Intelligence</small></div></div><nav aria-label="Broker workspace">
     <button className={view==='flow'?'active':''} onClick={()=>{setView('flow');loadFlow(brokerId)}}>My Action Flow</button>
     <button className={view==='my-list'?'active':''} onClick={()=>{setView('my-list');if(view==='customers'&&customerBrokerId&&Number(customerBrokerId)!==brokerId)void loadFlow(Number(customerBrokerId));else if(!data)void loadFlow(brokerId)}}>My List</button>
@@ -201,7 +201,7 @@ const flowRequest=useRef(false),requestSequence=useRef(0),submission=useRef(fals
   </section>
   {actionMode&&actionTarget&&<ActionDialog mode={actionMode} lead={actionTarget.lead} form={form} setForm={setForm} close={()=>{if(!submission.current){setActionMode(null);setActionTarget(null)}}} submit={submitAction} loading={loading}/>}
   {suggestion&&<MessageWindow close={()=>setSuggestion(null)}>
-   {suggestion.eligible&&suggestion.owner===brokerId?<AppointmentMessages compact key={suggestion.owner+':'+suggestion.id} contacts={suggested?[suggested]:[]} initialLeadId={suggestion.id} scope={`flow:${brokerId}`} brokerId={brokerId} loadContact={loadAppointmentContact} onReturnToFlow={recordOutcome}/>:<p role="status">This customer is outside the current broker’s eligible messaging queue. Check the assignment, contact restrictions and next due date in FUB.</p>}
+   {suggested?<AppointmentMessages compact key={suggestion.owner+':'+suggestion.id} contacts={[suggested]} initialLeadId={suggestion.id} scope={`flow:${brokerId}`} brokerId={brokerId} loadContact={loadAppointmentContact} onReturnToFlow={recordOutcome}/>:<p role="status">Reopen the contact from the current broker’s list.</p>}
   </MessageWindow>}
  </main></SuggestContext.Provider>
 }

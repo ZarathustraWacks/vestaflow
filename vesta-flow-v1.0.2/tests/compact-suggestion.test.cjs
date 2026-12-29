@@ -16,3 +16,10 @@ test('suggestion control is named and excludes unlinked tasks and unscoped conta
  assert.equal(render(null),'');
  assert.equal(renderToStaticMarkup(React.createElement(Suggest,{id:12})),'');
 });
+
+test('list clicks resolve outside the daily queue without crossing brokers',()=>{
+ const {directTarget}=require('../components/SuggestMessage.tsx');
+ assert.deepEqual(directTarget('42',8,8),{id:'42'});
+ for(const id of ['','0','4/2','undefined'])assert.equal(directTarget(id,8,8),null);
+ assert.equal(directTarget('42',8,9),null);
+});

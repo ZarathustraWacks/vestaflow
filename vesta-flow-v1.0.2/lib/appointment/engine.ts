@@ -35,18 +35,20 @@ export function restore(value:unknown):Workspace{
  if(w.editors!==undefined&&(!w.editors||Array.isArray(w.editors)||typeof w.editors!=='object'||Object.keys(w.editors).length>20000||Object.entries(w.editors).some(([id,e])=>!e||typeof e.baseKey!=='string'||typeof e.holdReason!=='string'||e.holdReason.length>2000||!e.context||e.context.leadId!==id||['pathId','outcomeId','condition','managerReason','channel'].some(k=>typeof (e.context as any)[k]!=='string')||typeof e.context.conditionCleared!=='boolean')))throw new Error('Stored editor choices need review; they were not reset.');
  return {...w,held:w.held||[]};
 }
-export function gate(c:Context){
+export function gate(c:Context,generated=false){
  if(!c.leadId)return 'Select a contact first.';
  if(c.composition?.contactPreferenceReview)return 'Review the latest customer contact preference before outreach.';
  if(c.dnc||c.sourceDnc||c.outcomeId==='stop')return 'Do not contact: outreach is stopped.';
+ if(!generated){
  if(/^(recruiting|trash|deleted|archived|cold leads)$/i.test(c.stage.trim()))return 'This stage is excluded from customer appointment outreach.';
  if(/zenlist/i.test(c.source))return 'Reconcile the Zenlist-source duplicate to its original FUB record first.';
  if(c.cadencePlanningRequired)return 'Confirm a nurture follow-up plan in FUB before preparing more outreach.';
  if(['wrong'].includes(c.outcomeId)||['preference','hygiene'].includes(c.pathId))return 'Broker review is required before customer outreach.';
+ }
  if(!c.identityVerified)return 'Confirm the selected FUB record is the intended contact.';
  if(!c.consent)return 'Confirm permission for the selected contact channel.';
  if(!paths.some(p=>p.id===c.pathId)||!outcomes.some(o=>o.id===c.outcomeId))return 'Select a supported path and outcome.';
- if(['appointment-set','slot'].includes(c.outcomeId))return c.outcomeId==='appointment-set'?'Verify the actual appointment record; do not generate another appointment push.':'Confirm availability and the appointment details with the broker before replying.';
+ if(!generated&&['appointment-set','slot'].includes(c.outcomeId))return c.outcomeId==='appointment-set'?'Verify the actual appointment record; do not generate another appointment push.':'Confirm availability and the appointment details with the broker before replying.';
  return null;
 }
 export function step(c:Context){
@@ -59,6 +61,8 @@ export function step(c:Context){
 export function messagePlan(c:Context){
  const blocked=preparationGate(c),waiting=step({...c,identityVerified:true,consent:true})==='Permission / wait';
  if(blocked)return {goal:c.dnc||c.sourceDnc||c.outcomeId==='stop'?'Stop outreach':'Review before outreach',route:[blocked],focus:'',waiting:false};
+ if(['appointment-set','slot'].includes(c.outcomeId))return {goal:'Prepare for the existing appointment',focus:'what to cover together without assuming a date or requesting another appointment',waiting,route:['Check appointment details in FUB']};
+ if(c.pathId==='hygiene'||c.outcomeId==='wrong')return {goal:'Clarify the latest request',focus:'the latest verified conversation without assuming a buyer or seller role',waiting,route:['Check the conflicting details in FUB']};
  const language=messageLanguage(c.pathId,c.topicPathId);
  return {goal:waiting?'Agree a check-in':c.outcomeId==='reply'?'Understand the next need':['ready','request'].includes(c.outcomeId)?'Request an appointment window':'Earn a reply and offer a short call',focus:language.focus,waiting,
   route:waiting?['Permission for a later check-in','Customer confirms readiness','Useful planning conversation','Preferred window','Broker verifies appointment']:c.outcomeId==='reply'?['Clarify one need','Offer a focused planning conversation','Preferred window','Broker verifies appointment']:['Useful planning conversation','Preferred window','Broker verifies appointment']};
@@ -71,7 +75,9 @@ const permission=[
 const uniqueId=(id:string,w:Workspace)=>{if(!id||w.drafts.some(d=>d.id===id)||w.history.some(h=>h.id===id)||w.results.some(r=>r.id===id)||(w.held||[]).some(r=>r.id===id))throw new Error('A unique event ID is required.');};
 // Preparing wording is separate from authorizing outreach. Keep the original
 // unconfirmed consent and identity fields in the draft's actual context.
-export const preparationGate=(c:Context)=>gate({...c,identityVerified:true,consent:true});
+// Generated drafts use the live contact. Scheduling and library rules do not authorize access.
+export const preparationGate=(c:Context)=>gate({...c,identityVerified:true,consent:true},true);
+export const libraryGate=(c:Context)=>gate({...c,identityVerified:true,consent:true});
 export const prepare=(w:Workspace,c:Context,id:string,now=new Date())=>applyPrepared(buildDraft(w,c,id,now,true),c);
 export const assemble=(w:Workspace,c:Context,id:string,now=new Date())=>applyPrepared(buildDraft(w,c,id,now,false),c);
 function applyPrepared(w:Workspace,c:Context):Workspace{
@@ -80,7 +86,7 @@ function applyPrepared(w:Workspace,c:Context):Workspace{
  return {...w,drafts:w.drafts.map(d=>d.id===draft.id?{...d,...result}:d),history:w.history.map(h=>h.decisionId===draft.id?{...h,body:result.body}:h)};
 }
 function buildDraft(w:Workspace,c:Context,id:string,now:Date,preparation:boolean):Workspace{
- restore(w);uniqueId(id,w);const blocked=preparation?preparationGate(c):gate(c);if(blocked)throw new Error(blocked);
+ restore(w);uniqueId(id,w);const blocked=preparation?libraryGate(c):gate(c);if(blocked)throw new Error(blocked);
  if(w.history.length>=20000||w.drafts.length>=20000)throw new Error('Review history is full; export and reconcile it before generating more drafts.');
  const waiting=step({...c,identityVerified:true,consent:true})==='Permission / wait';
  if(c.composition&&c.composeSelection){

@@ -37,7 +37,7 @@ test('actual editor accepts unfinished-scenario text, syncs exact edits/settings
  }finally{if(tree)await act(async()=>tree.unmount());global.fetch=previousFetch;delete global.localStorage;delete global.window;}
 });
 
-test('message search opens Vesta IDs, keeps lookup scoped and preserves queue restrictions',async()=>{
+test('message search opens Vesta IDs, allows authorized records outside the queue and rejects another broker',async()=>{
  const storage=new Map(),loads=[];global.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};global.window={addEventListener(){},removeEventListener(){},setTimeout,clearTimeout};
  const previousFetch=global.fetch;global.fetch=async()=>Response.json({ok:true,durable:true,items:[],nextBefore:null});
  const lead=id=>({id,name:id==='146712'?'Synthetic Malek':'Synthetic Buyer '+id,stage:'Lead',source:'Website',phones:['5550100'],leadLane:'buyer'});
@@ -50,12 +50,11 @@ test('message search opens Vesta IDs, keeps lookup scoped and preserves queue re
   const matching=priority().findAllByType('option').filter(x=>x.props.value==='146712');assert.equal(matching.length,1);assert.match(matching[0].children.join(''),/Vesta ID 146712/);
   await act(async()=>{search().props.onKeyDown({key:'Enter',preventDefault(){}});await delay(20)});
   assert.equal(priority().props.value,'146712');assert.ok(loads.includes('146712'));
-  // An authorized record outside the active queue can be inspected, not messaged.
+  // An authorized record outside the active queue can be drafted for.
   await act(async()=>search().props.onChange({target:{value:'123456'}}));
   await act(async()=>{await tree.root.findAllByType('button').find(x=>x.children.includes('Open Vesta ID')).props.onClick();await delay(20)});
   assert.equal(priority().props.value,'123456');assert.equal(loads.filter(id=>id==='123456').length,1);
-  assert.equal(tree.root.findByProps({'aria-label':'Editable proposed message'}).props.disabled,true);
-  assert.ok(tree.root.findAllByType('p').some(x=>x.children.join('').includes('no longer in the active messaging queue')));
+  assert.equal(tree.root.findAllByType('button').find(x=>x.children.includes('Generate message')).props.disabled,false);
   await act(async()=>search().props.onChange({target:{value:'999'}}));
   await act(async()=>{search().props.onKeyDown({key:'Enter',preventDefault(){}});await delay(20)});
   assert.equal(priority().props.value,'123456');assert.ok(tree.root.findAllByProps({role:'alert'}).some(x=>x.children.join('').includes('another broker')));
@@ -104,4 +103,15 @@ test('copy rechecks current transcript evidence and retains wording if the sourc
   assert.equal(copies,0);assert.equal(tree.root.findByProps({'aria-label':'Editable proposed message'}).props.value,before);
   assert.ok(tree.root.findAllByProps({role:'alert'}).some(x=>x.children.join('').includes('evidence or ownership changed')));
  }finally{if(tree)await act(async()=>tree.unmount());if(previousClipboard)Object.defineProperty(navigator,'clipboard',previousClipboard);else delete navigator.clipboard;global.fetch=previousFetch;delete global.localStorage;delete global.window;}
+});
+
+test('compact list click loads the exact nurture customer and enables generation even with conflicting cadence',async()=>{
+ global.localStorage={getItem:()=>null,setItem(){}};global.window={addEventListener(){},removeEventListener(){},setTimeout,clearTimeout};
+ const previousFetch=global.fetch;global.fetch=async()=>Response.json({ok:true,durable:true,items:[],nextBefore:null});
+ let tree;const loads=[];
+ try{
+  await act(async()=>{tree=create(React.createElement(AppointmentMessages,{compact:true,scope:'list',brokerId:7,contacts:[{id:'42'}],initialLeadId:'42',loadContact:async id=>{loads.push(id);return {lead:{id,name:'Synthetic Nurture',stage:'Nurture',source:'Phone Animal',leadLane:'seller',contextConflict:true,cadenceStatus:'unknown'}}}}));await delay(20)});
+  assert.deepEqual(loads,['42']);
+  assert.equal(tree.root.findAllByType('button').find(x=>x.children.includes('Generate message')).props.disabled,false);
+ }finally{if(tree)await act(async()=>tree.unmount());global.fetch=previousFetch;delete global.localStorage;delete global.window;}
 });

@@ -151,3 +151,12 @@ test('unmapped nurture is held for planning and an existing appointment cannot g
  const planning=queued(42,{stage:'Nurture',cadenceStatus:'unknown'});
  assert.deepEqual(messagingQueue([planning],30,now.getTime()),[]);
 });
+
+test('on-demand generation is independent of appointment prioritization',()=>{
+ for(const options of [{stage:'Nurture',cadenceStatus:'unknown',contextConflict:true},{stage:'Nurture',cadenceStatus:'current'},{stage:'Appointment Set'},{stage:'Showing Homes',source:'Zenlist'},{stage:'Lead',leadLane:'renter'}]){
+  const c=e.contextFor({id:42,...options});
+  assert.equal(e.preparationGate(c),null);
+  assert.notEqual(e.messagePlan(c).goal,'Review before outreach');
+  assert.ok(e.preparationGate({...c,sourceDnc:true}));
+ }
+});
